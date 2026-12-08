@@ -725,6 +725,75 @@ describe('ClaudeCodeLanguageModel', () => {
       }
     });
 
+    it('should omit SSH agent env vars by default and forward SSH_AUTH_SOCK when explicitly supplied', async () => {
+      const sshKeys = ['SSH_AUTH_SOCK', 'SSH_AGENT_PID'] as const;
+      const original: Record<string, string | undefined> = {};
+      for (const key of sshKeys) original[key] = process.env[key];
+
+      const mockResponse = () => ({
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            session_id: 's-ssh-env',
+            usage: { input_tokens: 0, output_tokens: 0 },
+          };
+        },
+      });
+
+      try {
+        process.env.SSH_AUTH_SOCK = '/tmp/ssh-agent-test.sock';
+        process.env.SSH_AGENT_PID = '42424';
+
+        // Default: both SSH vars are omitted even when set on the host
+        vi.mocked(mockQuery).mockReturnValue(mockResponse() as any);
+        const modelDefault = new ClaudeCodeLanguageModel({ id: 'sonnet', settings: {} });
+        await modelDefault.doGenerate({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        } as any);
+        let call = vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        expect('SSH_AUTH_SOCK' in call.options.env).toBe(false);
+        expect('SSH_AGENT_PID' in call.options.env).toBe(false);
+
+        // Unrelated per-model env still keeps both SSH vars omitted
+        vi.mocked(mockQuery).mockClear();
+        vi.mocked(mockQuery).mockReturnValue(mockResponse() as any);
+        const modelOtherEnv = new ClaudeCodeLanguageModel({
+          id: 'sonnet',
+          settings: { env: { LANG: 'C' } },
+        });
+        await modelOtherEnv.doGenerate({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        } as any);
+        call = vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        expect(call.options.env.LANG).toBe('C');
+        expect('SSH_AUTH_SOCK' in call.options.env).toBe(false);
+        expect('SSH_AGENT_PID' in call.options.env).toBe(false);
+
+        // Explicit opt-in forwards SSH_AUTH_SOCK without requiring SSH_AGENT_PID
+        vi.mocked(mockQuery).mockClear();
+        vi.mocked(mockQuery).mockReturnValue(mockResponse() as any);
+        const modelOptIn = new ClaudeCodeLanguageModel({
+          id: 'sonnet',
+          settings: { env: { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } },
+        });
+        await modelOptIn.doGenerate({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+        } as any);
+        call = vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        expect(call.options.env.SSH_AUTH_SOCK).toBe('/tmp/ssh-agent-test.sock');
+        expect('SSH_AGENT_PID' in call.options.env).toBe(false);
+      } finally {
+        for (const key of sshKeys) {
+          if (original[key] === undefined) {
+            delete process.env[key];
+          } else {
+            process.env[key] = original[key];
+          }
+        }
+      }
+    });
+
     it('should default CLAUDE_AGENT_SDK_CLIENT_APP and allow overrides', async () => {
       const originalClientApp = process.env.CLAUDE_AGENT_SDK_CLIENT_APP;
       try {
