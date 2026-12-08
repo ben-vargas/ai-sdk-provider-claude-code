@@ -572,10 +572,31 @@ export interface ClaudeCodeSettings {
   perTaskStopAffordance?: boolean;
 
   /**
-   * Let Claude Code dispatch a standalone slash command typed by the user.
-   * Only applies to a single user message with one text part, beginning with
-   * a slash. Leave disabled for prompts assembled from external content.
-   * Defaults to false. `verbatimPrompts: true` disables CLI command dispatch.
+   * Let Claude Code dispatch a standalone slash command typed by the user
+   * instead of prefixing it with `Human:`.
+   *
+   * Applies to any single-message call (including resumed sessions and reused
+   * model instances) containing one user message with one text part beginning
+   * with `/` and no non-empty AI SDK `system` message. Move system
+   * instructions to `settings.systemPrompt` if you need both.
+   *
+   * Security and behavior notes:
+   * - Commands are not filtered: any command the CLI supports in an SDK
+   *   session is dispatched, including state-changing built-ins such as
+   *   `/clear`, `/model`, and `/effort`.
+   * - `/clear` returns an empty response and a new session ID. A model
+   *   configured with an explicit `resume` keeps reopening the original
+   *   session on later calls; create a model with `resume: <new id>` to
+   *   continue the cleared conversation.
+   * - Custom project/user commands (`.claude/commands`, skills) require
+   *   `settingSources` (e.g., `['project']`) because the provider defaults to
+   *   `settingSources: []`.
+   * - Enable only for text the end user directly typed—prefer a dedicated
+   *   model instance for user-typed turns rather than `defaultSettings` if
+   *   your app also sends assembled prompts.
+   * - `verbatimPrompts: true` disables CLI slash-command dispatch.
+   *
+   * @default false
    */
   allowSlashCommands?: boolean;
 

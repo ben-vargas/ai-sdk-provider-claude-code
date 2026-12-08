@@ -34,6 +34,60 @@ describe('convertToClaudeCodeMessages', () => {
         ).messagesPrompt
       ).toBe(`Human: ${ordinary}`);
     }
+    expect(
+      convertToClaudeCodeMessages(
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '/review' },
+              { type: 'text', text: 'extra' },
+            ],
+          },
+        ],
+        true
+      ).messagesPrompt
+    ).toBe('Human: /review\nextra');
+  });
+
+  it('ignores empty or whitespace-only system messages for standalone slash commands', () => {
+    for (const systemContent of ['', '   \n\t  ']) {
+      const result = convertToClaudeCodeMessages(
+        [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: [{ type: 'text', text: '/review' }] },
+        ],
+        true
+      );
+      expect(result.messagesPrompt).toBe('/review');
+      expect(result.streamingContentParts).toEqual([{ type: 'text', text: '/review' }]);
+      expect(result.warnings).toBeUndefined();
+    }
+  });
+
+  it('keeps ordinary formatting and warns when allowSlashCommands is combined with a non-empty system message', () => {
+    const result = convertToClaudeCodeMessages(
+      [
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: [{ type: 'text', text: '/review' }] },
+      ],
+      true
+    );
+    expect(result.messagesPrompt).toBe('Be concise.\n\nHuman: /review');
+    expect(result.streamingContentParts).toEqual([
+      { type: 'text', text: 'Be concise.\n\nHuman: /review' },
+    ]);
+    expect(result.warnings).toEqual([expect.stringContaining('settings.systemPrompt')]);
+
+    // Ordinary non-slash prompt with a system message does not warn
+    const ordinary = convertToClaudeCodeMessages(
+      [
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+      ],
+      true
+    );
+    expect(ordinary.warnings).toBeUndefined();
   });
 
   it('should convert a simple assistant message', () => {

@@ -400,6 +400,11 @@ export function convertToClaudeCodeMessages(
   const streamingSegments: StreamingSegment[] = [];
   const imageMap = new Map<number, SDKUserContentPart[]>();
   let hasImageParts = false;
+  const nonSystemCount = prompt.filter((message) => message.role !== 'system').length;
+  const hasNonEmptySystem = prompt.some(
+    (message) => message.role === 'system' && message.content.trim().length > 0
+  );
+  let dispatchedSlashCommand = false;
 
   const addSegment = (formatted: string): number => {
     streamingSegments.push({ formatted });
@@ -467,12 +472,21 @@ export function convertToClaudeCodeMessages(
         }
 
         const textContent = textParts.join('\n');
-        const isCommand =
+        const isStandaloneSlashCandidate =
           allowSlashCommands &&
-          prompt.length === 1 &&
+          nonSystemCount === 1 &&
           message.content.length === 1 &&
           message.content[0]?.type === 'text' &&
           textContent.startsWith('/');
+        const isCommand = isStandaloneSlashCandidate && !hasNonEmptySystem;
+        if (isStandaloneSlashCandidate && hasNonEmptySystem) {
+          addWarning(
+            'allowSlashCommands is enabled, but the prompt includes a system message, which is inlined ahead of the user prompt and prevents slash-command dispatch. Move system instructions to settings.systemPrompt to dispatch slash commands.'
+          );
+        }
+        if (isCommand) {
+          dispatchedSlashCommand = true;
+        }
         const formatted = textContent && (isCommand ? textContent : `Human: ${textContent}`);
         const segmentIndex = addSegment(formatted);
 
@@ -596,8 +610,10 @@ export function convertToClaudeCodeMessages(
   // Combine system prompt with messages
   let finalPrompt = '';
 
-  // Add system prompt at the beginning if present
-  if (systemPrompt) {
+  // Add system prompt at the beginning if present (skip whitespace-only system
+  // messages on dispatched slash commands so the leading `/` stays at index 0,
+  // matching streamingContentParts).
+  if (systemPrompt && !dispatchedSlashCommand) {
     finalPrompt = systemPrompt;
   }
 

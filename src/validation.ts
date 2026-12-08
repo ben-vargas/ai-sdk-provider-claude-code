@@ -595,6 +595,12 @@ export function validateSettings(settings: unknown): {
       return { valid: false, warnings, errors };
     }
 
+    if (validSettings.allowSlashCommands === true && effective('verbatimPrompts') === true) {
+      warnings.push(
+        'Both allowSlashCommands and verbatimPrompts are enabled. verbatimPrompts disables Claude Code slash-command dispatch, so allowSlashCommands will have no effect.'
+      );
+    }
+
     // Warn about Skills configuration issues. Both allowedTools and
     // settingSources can arrive via the sdkOptions escape hatch, so inspect
     // the EFFECTIVE (sdkOptions-overlaid) values to avoid a spurious warning

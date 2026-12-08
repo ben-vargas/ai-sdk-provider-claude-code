@@ -251,6 +251,7 @@ describe('claudeCodeSettingsSchema', () => {
       'agentProgressSummaries',
       'includeHookEvents',
       'perTaskStopAffordance',
+      'allowSlashCommands',
       'verbatimPrompts',
     ]) {
       expect(claudeCodeSettingsSchema.safeParse({ [key]: true }).success).toBe(true);
@@ -999,6 +1000,44 @@ describe('validateSettings', () => {
       },
     };
     expect(validateSettings(minimalAgent).valid).toBe(true);
+  });
+
+  describe('allowSlashCommands and verbatimPrompts conflict warning', () => {
+    it('should warn when both allowSlashCommands and verbatimPrompts are true', () => {
+      const result = validateSettings({
+        allowSlashCommands: true,
+        verbatimPrompts: true,
+      });
+      expect(result.valid).toBe(true);
+      expect(
+        result.warnings.some(
+          (w) => w.includes('allowSlashCommands') && w.includes('verbatimPrompts')
+        )
+      ).toBe(true);
+    });
+
+    it('should warn when sdkOptions.verbatimPrompts overrides to true alongside allowSlashCommands', () => {
+      const result = validateSettings({
+        allowSlashCommands: true,
+        sdkOptions: { verbatimPrompts: true },
+      });
+      expect(result.valid).toBe(true);
+      expect(
+        result.warnings.some(
+          (w) => w.includes('allowSlashCommands') && w.includes('verbatimPrompts')
+        )
+      ).toBe(true);
+    });
+
+    it('should not warn when sdkOptions.verbatimPrompts overrides to false', () => {
+      const result = validateSettings({
+        allowSlashCommands: true,
+        verbatimPrompts: true,
+        sdkOptions: { verbatimPrompts: false },
+      });
+      expect(result.valid).toBe(true);
+      expect(result.warnings.some((w) => w.includes('allowSlashCommands'))).toBe(false);
+    });
   });
 
   describe('Skills configuration warnings', () => {
