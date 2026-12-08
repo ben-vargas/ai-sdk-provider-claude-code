@@ -2884,14 +2884,6 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     );
   }
 
-  /**
-   * Merges the result message's `permission_denials` list into the tracked
-   * denials. PreToolUse-hook denies bypass canUseTool and emit no
-   * `permission_denied` system event (per the SDK docs on
-   * SDKPermissionDeniedMessage), so the result list is the only place they
-   * surface. Entries already recorded from stream-time events are deduped by
-   * `tool_use_id`.
-   */
   private buildResultError(
     message: Extract<SDKMessage, { type: 'result' }>,
     lastAssistantErrorKind?: string
@@ -2930,6 +2922,14 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     });
   }
 
+  /**
+   * Merges the result message's `permission_denials` list into the tracked
+   * denials. PreToolUse-hook denies bypass canUseTool and emit no
+   * `permission_denied` system event (per the SDK docs on
+   * SDKPermissionDeniedMessage), so the result list is the only place they
+   * surface. Entries already recorded from stream-time events are deduped by
+   * `tool_use_id`.
+   */
   private mergeResultPermissionDenials(
     message: { permission_denials?: ResultPermissionDenialRecord[] },
     tracking: RequestMetadataTracking
