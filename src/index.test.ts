@@ -18,6 +18,7 @@ import type {
   PolicySettingsOrigin,
   SDKControlSetPermissionModeResponse,
   HookInput,
+  InterruptHookInput,
   PreModelSwitchHookInput,
   PostModelSwitchHookInput,
   DirectoryAddedHookInput,
@@ -55,11 +56,12 @@ type SdkCallbackExportedTypes = [
 
 const sdkCallbackExportedTypesCompileCheck: SdkCallbackExportedTypes | null = null;
 
-// Compile-time check that the hook types added through SDK 0.3.332 are
+// Compile-time check that the hook types added through SDK 0.3.337 are
 // re-exported from the package entry point and stay members of the HookInput
 // union (runtime HOOK_EVENTS assertions cannot see type-only exports).
 type MemberOfHookInput<T extends HookInput> = T;
 type HookSurfaceExportedTypes = [
+  MemberOfHookInput<InterruptHookInput>,
   MemberOfHookInput<PreModelSwitchHookInput>,
   MemberOfHookInput<PostModelSwitchHookInput>,
   MemberOfHookInput<DirectoryAddedHookInput>,
@@ -123,6 +125,7 @@ describe('index exports', () => {
     expect(indexExports.HOOK_EVENTS).toBeDefined();
     expect(Array.isArray(indexExports.HOOK_EVENTS)).toBe(true);
     expect(indexExports.HOOK_EVENTS).toContain('PreToolUse');
+    expect(indexExports.HOOK_EVENTS).toContain('Interrupt');
     expect(indexExports.HOOK_EVENTS).toContain('PreModelSwitch');
     expect(indexExports.HOOK_EVENTS).toContain('PostModelSwitch');
     expect(indexExports.HOOK_EVENTS).toContain('DirectoryAdded');
@@ -174,7 +177,7 @@ describe('index exports', () => {
     expect(sdkCallbackExportedTypesCompileCheck).toBeNull();
   });
 
-  it('should export the SDK 0.3.332 hook surface types', () => {
+  it('should export the SDK 0.3.337 hook surface types', () => {
     expect(hookSurfaceExportedTypesCompileCheck).toBeNull();
   });
 

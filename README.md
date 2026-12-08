@@ -23,7 +23,7 @@
 | 1.x.x            | v5             | `@anthropic-ai/claude-code`      | `v1-claude-code-sdk` | Legacy      | `v1`        |
 | 0.x.x            | v4             | `@anthropic-ai/claude-code`      | `ai-sdk-v4`          | Legacy      | `ai-sdk-v4` |
 
-**Claude Code CLI:** the next release (Unreleased) bundles Claude Code CLI `2.1.332`, the latest CLI release (2026-11-24), through its exact `@anthropic-ai/claude-agent-sdk@0.3.332` pin. If you run your own binary via `pathToClaudeCodeExecutable`, check the minimum Claude Code version noted on individual settings.
+**Claude Code CLI:** the next release (Unreleased) bundles Claude Code CLI `2.1.337` (released 2026-12-04), through its exact `@anthropic-ai/claude-agent-sdk@0.3.337` pin. If you run your own binary via `pathToClaudeCodeExecutable`, check the minimum Claude Code version noted on individual settings.
 
 Install commands for each line are listed under [Installation](#installation) below.
 
@@ -139,11 +139,11 @@ This release ports the provider to AI SDK v7 / `LanguageModelV4`, adds first-cla
 
 Version 4.0.0 intentionally keeps optional provider surfaces absent unless the Claude Agent SDK has a durable provider-reference mapping:
 
-- `ProviderV4.files()` is not implemented yet. The AI SDK interface uploads `{ type: 'data' }` or `{ type: 'text' }` bytes and returns a reusable provider reference, but Claude Agent SDK `0.3.332` exposes no direct upload/reuse API for that contract. This provider forwards inline **image** file parts in prompts; non-image inline files (for example PDFs) emit an unsupported-file call warning and are not forwarded. It does not upload files into durable provider references.
+- `ProviderV4.files()` is not implemented yet. The AI SDK interface uploads `{ type: 'data' }` or `{ type: 'text' }` bytes and returns a reusable provider reference, but Claude Agent SDK `0.3.337` exposes no direct upload/reuse API for that contract. This provider forwards inline **image** file parts in prompts; non-image inline files (for example PDFs) emit an unsupported-file call warning and are not forwarded. It does not upload files into durable provider references.
 - Canonical V4 tool-result file parts are replayed into conversation history as text markers like `[File <name>: <mediaType>]`; raw file bytes are not re-sent on replay. Richer tool-result file replay, such as re-sending actual image/file bytes for tool-result file parts, is deferred.
 - `ProviderV4.skills()` is not implemented yet. Claude Code skills are loaded from configured user/project/local skill directories with the existing `skills` setting below; there is no Agent SDK API that uploads a skill bundle and returns an AI SDK provider reference.
 - Workflow serialization is deferred. `@ai-sdk/provider-utils@5.0.27` exposes `WORKFLOW_SERIALIZE`, `WORKFLOW_DESERIALIZE`, and `serializeModelOptions()` for provider model classes in the AI SDK v7 stack, but this provider has not added a serialization contract for provider instances or settings. Callback/function settings such as `canUseTool`, hooks, `logger`, `spawnClaudeCodeProcess`, and `SessionStore` methods are not JSON-serializable and must be recreated by the application.
-- V4 `custom` and `reasoning-file` parts are not emitted as provider output yet. Claude Agent SDK `0.3.332` has no durable reasoning-file artifact output that maps to AI SDK `reasoning-file`; assistant-history `custom` and `reasoning-file` parts have no Claude Code replay representation and are skipped (unknown unsupported content variants still warn).
+- V4 `custom` and `reasoning-file` parts are not emitted as provider output yet. Claude Agent SDK `0.3.337` has no durable reasoning-file artifact output that maps to AI SDK `reasoning-file`; assistant-history `custom` and `reasoning-file` parts have no Claude Code replay representation and are skipped (unknown unsupported content variants still warn).
 
 ### Version 3.0.0 (AI SDK v6 Stable)
 
@@ -362,7 +362,7 @@ This provider exposes Agent SDK options directly. Key options include:
 | `includeHookEvents`               | Include hook lifecycle events in the output stream (v3.5.0+)                                                                                                                                                                                                                                                                                                            |
 | `permissionPrompts`               | Who answers permission prompts (v4.3.0+): `'host'` (default) uses `canUseTool` or `permissionPromptToolName`; `'none'` denies requests that would prompt and never calls `canUseTool`. Permission mode, rules and hooks still apply.                                                                                                                                    |
 | `pluginDelivery`                  | How plugin paths reach Claude Code (v4.3.0+): `'argv'` (default) uses flags; `'initialize'` sends them over stdin to avoid command-line length limits. Requires Claude Code 2.1.261+; the bundled binary qualifies.                                                                                                                                                     |
-| `mcpServersDelivery`              | How stdio, SSE and HTTP `mcpServers` reach Claude Code (Unreleased): `'argv'` (default) puts them, with their `env` and `headers`, on the command line; `'initialize'` sends them over stdin. Requires Claude Code 2.1.326+; the bundled binary qualifies. See **MCP server delivery** below                                                                            |
+| `mcpServersDelivery`              | How stdio, SSE and HTTP `mcpServers` reach Claude Code (v4.5.0+): `'initialize'` (default since SDK 0.3.333) sends them over stdin (requires Claude Code 2.1.326+; bundled qualifies); `'argv'` puts them, with `env` and `headers`, on the command line. See **MCP server delivery** below                                                                             |
 | `projectConfigRoot`               | Trusted checkout that `cwd` is a worktree of (v4.3.2+). Project settings, `.mcp.json`, the `.claude` config trees and `CLAUDE_PROJECT_DIR` resolve from here instead of `cwd`, so the branch checked out in `cwd` cannot change what the session runs. Absolute path; requires Claude Code 2.1.275+ (the bundled binary qualifies)                                      |
 | `perTaskStopAffordance`           | Declare that your app renders per-task stop controls wired to `stopTask`, so an interrupt on a live open-input query spares background tasks (v4.2.0+). A capability assertion, not a toggle — see **Query controller access** below                                                                                                                                    |
 | `allowSlashCommands`              | Dispatch a standalone user-typed slash command (Unreleased). Default `false`. Single user message with one text part starting with `/` and no non-empty AI SDK `system` message. Unfiltered: any command the CLI supports runs (including `/clear`, `/model`, `/effort`); custom commands need `settingSources`. User-typed text only; leave `verbatimPrompts` off      |
@@ -440,7 +440,7 @@ AI SDK v7 `toolApproval` is **not** bridged to Claude Code's internal tool permi
 - `displayName` — short noun phrase for the tool action (e.g. "Read file"), suitable for button labels
 - `description` — human-readable subtitle (e.g. "Claude will have read and write access to ...")
 
-`PermissionResult` (both `allow` and `deny` branches) gained an optional `decisionClassification` — `'user_temporary' | 'user_permanent' | 'user_reject'` — describing how the decision was made; the `PermissionDecisionClassification` type is re-exported.
+`PermissionResult` (both `allow` and `deny` branches) gained an optional `decisionClassification` — `'user_temporary' | 'user_permanent' | 'user_reject' | 'config'` — describing how the decision was made; the `PermissionDecisionClassification` type is re-exported.
 
 ```ts
 const model = claudeCode('sonnet', {
@@ -524,7 +524,7 @@ const model = claudeCode('sonnet', {
 
 ## Claude Agent SDK 0.3.x Notes
 
-This provider depends on `@anthropic-ai/claude-agent-sdk@0.3.332` (exact pin), which bundles Claude Code CLI `2.1.332`. The pin is exact rather than a caret because upstream releases have shipped broken `sdk.d.ts` declarations before (0.3.198–0.3.202 collapsed `SDKMessage` to `any`, fixed in 0.3.203); the weekly canary gates each pin move. The 0.3.x line introduces a few changes worth knowing about:
+This provider depends on `@anthropic-ai/claude-agent-sdk@0.3.337` (exact pin), which bundles Claude Code CLI `2.1.337`. The pin is exact rather than a caret because upstream releases have shipped broken `sdk.d.ts` declarations before (0.3.198–0.3.202 collapsed `SDKMessage` to `any`, fixed in 0.3.203); the weekly canary gates each pin move. The 0.3.x line introduces a few changes worth knowing about:
 
 ### New peer dependencies
 
@@ -551,9 +551,7 @@ Since SDK 0.3.286 the Agent SDK no longer sends `--permission-mode default` when
 
 ### MCP server delivery (`mcpServersDelivery`)
 
-By default the Agent SDK passes stdio, SSE and HTTP `mcpServers` to Claude Code in one `--mcp-config` flag, so each server's `env` and `headers` (often API keys) are on the command line, where other users of the machine can read them. Set `mcpServersDelivery: 'initialize'` (Unreleased) to send them over stdin in the initialize request instead. It requires Claude Code 2.1.326+; the bundled binary qualifies, and an older binary started through `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` exits at startup or has its session ended with an error. In-process servers (`createSdkMcpServer`, `createAiSdkMcpServer`, `createCustomMcpServer`) are not affected. The option is forwarded only when set, and `sdkOptions.mcpServersDelivery` overrides it. A launch given `--sdk-url` (through `extraArgs` or `executableArgs`) always uses `--mcp-config`, whatever the setting.
-
-The SDK has deprecated `'argv'` as the default and will switch it to `'initialize'` in a future release. If your app starts its own Claude Code (`pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess`) with such servers and leaves `mcpServersDelivery` unset, the SDK emits a Node `DeprecationWarning` (code `CLAUDE_SDK_MCP_SERVERS_ARGV_DEPRECATED`) once per process. Set `'initialize'` once that Claude Code is new enough, or `'argv'` to stay on the command line; either stops the warning. Apps on the bundled binary, and `--sdk-url` launches, get no warning.
+Since SDK 0.3.333, the Agent SDK defaults `mcpServersDelivery` (v4.5.0+) to `'initialize'`, sending stdio, SSE and HTTP `mcpServers` over stdin in the initialize request so each server's `env` and `headers` (often API keys) stay off the command line. It requires Claude Code 2.1.326+; the bundled binary qualifies, whereas an older custom binary started through `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` fails at startup unless you set `mcpServersDelivery: 'argv'` (which passes `--mcp-config` on the command line). `initializationResult().mcp_servers_applied` reports whether Claude Code accepted the servers at launch (when `false`, the session may run without them and emit a process warning), and servers delivered via `'initialize'` are not inherited by child Claude Code processes such as background sessions. In-process servers (`createSdkMcpServer`, `createAiSdkMcpServer`, `createCustomMcpServer`) are not affected. The option is forwarded only when set, `sdkOptions.mcpServersDelivery` overrides it, and a launch given `--sdk-url` (through `extraArgs` or `executableArgs`) always uses `--mcp-config`.
 
 ### Subprocess environment allowlist
 

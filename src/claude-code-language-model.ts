@@ -2431,6 +2431,30 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       });
     }
 
+    // SDK 0.3.337: a turn with unchecked auto-mode permission denials sets
+    // `is_error: true` while `result` carries the assistant's final prose.
+    // Short-circuit before auth/timeout substring heuristics so prose
+    // mentioning "authentication" or "timeout" cannot misclassify the error.
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      (error as { autoModeUnchecked?: unknown }).autoModeUnchecked === true
+    ) {
+      return createAPICallError({
+        message: appendStderrTail(
+          isErrorWithMessage(error) && error.message
+            ? error.message
+            : 'Claude Code CLI ended the turn with unchecked auto-mode permission denials.'
+        ),
+        code: errorCode || undefined,
+        errorKind,
+        exitCode,
+        stderr,
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
+        isRetryable: false,
+      });
+    }
+
     const isAuthError =
       errorKind === 'authentication_failed' ||
       errorKind === 'oauth_org_not_allowed' ||
@@ -2868,6 +2892,44 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
    * surface. Entries already recorded from stream-time events are deduped by
    * `tool_use_id`.
    */
+  private buildResultError(
+    message: Extract<SDKMessage, { type: 'result' }>,
+    lastAssistantErrorKind?: string
+  ): Error {
+    const uncheckedDenials =
+      'permission_denials' in message && Array.isArray(message.permission_denials)
+        ? message.permission_denials.filter(
+            (denial): denial is typeof denial & { auto_mode_unchecked: string } =>
+              typeof denial.auto_mode_unchecked === 'string'
+          )
+        : [];
+    if (uncheckedDenials.length > 0) {
+      const reasons = [...new Set(uncheckedDenials.map((d) => d.auto_mode_unchecked))].join(', ');
+      return Object.assign(
+        new Error(
+          `Claude Code CLI ended the turn with ${uncheckedDenials.length} unchecked auto-mode permission denial(s) (${reasons}).`
+        ),
+        {
+          exitCode: 1,
+          errorKind: lastAssistantErrorKind,
+          autoModeUnchecked: true,
+        }
+      );
+    }
+
+    const resultText =
+      'result' in message && typeof message.result === 'string' ? message.result : undefined;
+    const errorsText =
+      'errors' in message && Array.isArray(message.errors)
+        ? message.errors.filter((e: unknown): e is string => typeof e === 'string').join('; ')
+        : '';
+    const errorMessage = resultText ?? (errorsText || 'Claude Code CLI returned an error');
+    return Object.assign(new Error(errorMessage), {
+      exitCode: 1,
+      errorKind: lastAssistantErrorKind,
+    });
+  }
+
   private mergeResultPermissionDenials(
     message: { permission_denials?: ResultPermissionDenialRecord[] },
     tracking: RequestMetadataTracking
@@ -3475,25 +3537,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
           terminalReason = message.terminal_reason;
           this.mergeResultPermissionDenials(message, metadataTracking);
 
-          // Handle is_error flag in result message (e.g., auth failures).
-          // SDKResultSuccess carries the error text in `result`; SDKResultError
-          // has no `result` field and carries details in `errors` instead.
+          // Handle is_error flag in result message (e.g., auth failures or
+          // unchecked auto-mode denials). SDKResultSuccess carries text in
+          // `result`; SDKResultError carries details in `errors`.
           if ('is_error' in message && message.is_error === true) {
-            const resultText =
-              'result' in message && typeof message.result === 'string'
-                ? message.result
-                : undefined;
-            const errorsText =
-              'errors' in message && Array.isArray(message.errors)
-                ? message.errors
-                    .filter((e: unknown): e is string => typeof e === 'string')
-                    .join('; ')
-                : '';
-            const errorMessage = resultText ?? (errorsText || 'Claude Code CLI returned an error');
-            throw Object.assign(new Error(errorMessage), {
-              exitCode: 1,
-              errorKind: lastAssistantErrorKind,
-            });
+            throw this.buildResultError(message, lastAssistantErrorKind);
           }
 
           // Handle structured output errors (SDK 0.1.45+)
@@ -5023,26 +5071,11 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
               done();
               this.mergeResultPermissionDenials(message, metadataTracking);
 
-              // Handle is_error flag in result message (e.g., auth failures).
-              // SDKResultSuccess carries the error text in `result`; SDKResultError
-              // has no `result` field and carries details in `errors` instead.
+              // Handle is_error flag in result message (e.g., auth failures or
+              // unchecked auto-mode denials). SDKResultSuccess carries text in
+              // `result`; SDKResultError carries details in `errors`.
               if ('is_error' in message && message.is_error === true) {
-                const resultText =
-                  'result' in message && typeof message.result === 'string'
-                    ? message.result
-                    : undefined;
-                const errorsText =
-                  'errors' in message && Array.isArray(message.errors)
-                    ? message.errors
-                        .filter((e: unknown): e is string => typeof e === 'string')
-                        .join('; ')
-                    : '';
-                const errorMessage =
-                  resultText ?? (errorsText || 'Claude Code CLI returned an error');
-                throw Object.assign(new Error(errorMessage), {
-                  exitCode: 1,
-                  errorKind: lastAssistantErrorKind,
-                });
+                throw this.buildResultError(message, lastAssistantErrorKind);
               }
 
               // Handle structured output errors (SDK 0.1.45+)
