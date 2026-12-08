@@ -28,6 +28,7 @@ import type {
   MessageInjector,
 } from './types.js';
 import { convertToClaudeCodeMessages } from './convert-to-claude-code-messages.js';
+import { sliceUnitsWellFormed } from './truncate-at-codepoint.js';
 import {
   createAPICallError,
   createAuthenticationError,
@@ -53,7 +54,7 @@ import type {
  * Provider version reported to the Agent SDK via CLAUDE_AGENT_SDK_CLIENT_APP.
  * Keep in sync with package.json (kept as a constant to avoid a build step).
  */
-const PROVIDER_VERSION = '4.4.1';
+const PROVIDER_VERSION = '4.5.0';
 const DEFAULT_CLIENT_APP = `ai-sdk-provider-claude-code/${PROVIDER_VERSION}`;
 
 const CLAUDE_CODE_TRUNCATION_WARNING =
@@ -1149,7 +1150,8 @@ function truncateToolResultForStream(
 ): unknown {
   if (typeof result === 'string') {
     if (result.length <= maxSize) return result;
-    return result.slice(0, maxSize) + `\n...[truncated ${result.length - maxSize} chars]`;
+    const kept = sliceUnitsWellFormed(result, maxSize);
+    return kept + `\n...[truncated ${result.length - kept.length} chars]`;
   }
 
   if (typeof result !== 'object' || result === null) return result;
@@ -1168,9 +1170,8 @@ function truncateToolResultForStream(
     }
 
     if (largestIndex >= 0 && largestSize > maxSize) {
-      const truncatedValue =
-        (result[largestIndex] as string).slice(0, maxSize) +
-        `\n...[truncated ${largestSize - maxSize} chars]`;
+      const kept = sliceUnitsWellFormed(result[largestIndex] as string, maxSize);
+      const truncatedValue = kept + `\n...[truncated ${largestSize - kept.length} chars]`;
       const cloned = [...result];
       cloned[largestIndex] = truncatedValue;
       return cloned;
@@ -1192,9 +1193,8 @@ function truncateToolResultForStream(
   }
 
   if (largestKey && largestSize > maxSize) {
-    const truncatedValue =
-      (obj[largestKey] as string).slice(0, maxSize) +
-      `\n...[truncated ${largestSize - maxSize} chars]`;
+    const kept = sliceUnitsWellFormed(obj[largestKey] as string, maxSize);
+    const truncatedValue = kept + `\n...[truncated ${largestSize - kept.length} chars]`;
     return { ...obj, [largestKey]: truncatedValue };
   }
 
@@ -2426,7 +2426,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: false,
       });
     }
@@ -2461,7 +2461,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
           isErrorWithMessage(error) && error.message ? error.message : 'Request timed out'
         ),
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         errorKind,
         // Don't specify timeoutMs since we don't know the actual timeout value
         // It's controlled by the consumer via AbortSignal
@@ -2483,7 +2483,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: true,
       });
     }
@@ -2502,7 +2502,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: false,
       });
     }
@@ -2520,7 +2520,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       errorKind,
       exitCode: exitCode,
       stderr,
-      promptExcerpt: messagesPrompt.substring(0, 200),
+      promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
       isRetryable,
     });
   }
@@ -3626,7 +3626,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       } else {
         throw createAPICallError({
           message: MISSING_STRUCTURED_OUTPUT_ERROR_MESSAGE,
-          promptExcerpt: messagesPrompt.substring(0, 200),
+          promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
           isRetryable: false,
         });
       }
@@ -5144,7 +5144,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
                 if (recoveredJsonText === undefined) {
                   throw createAPICallError({
                     message: MISSING_STRUCTURED_OUTPUT_ERROR_MESSAGE,
-                    promptExcerpt: messagesPrompt.substring(0, 200),
+                    promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
                     isRetryable: false,
                   });
                 }

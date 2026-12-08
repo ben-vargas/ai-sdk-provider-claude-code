@@ -500,6 +500,56 @@ describe('convertToClaudeCodeMessages', () => {
     expect(result.messagesPrompt.length).toBeLessThan(1100);
   });
 
+  it('should not split a surrogate pair when truncating oversized tool call inputs', () => {
+    const emoji = '\u{1F3AC}'; // two UTF-16 code units
+    // '{"content":"' is 12 code units, so 987 'a' units put the emoji's high surrogate at index 999
+    // and low surrogate at index 1000 (straddling MAX_TOOL_CALL_INPUT_LENGTH = 1000).
+    const straddlingValue = 'a'.repeat(987) + emoji.repeat(20);
+    const straddlingResult = convertToClaudeCodeMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call-1',
+            toolName: 'Write',
+            input: { content: straddlingValue },
+          },
+        ],
+      },
+    ]);
+
+    expect(straddlingResult.messagesPrompt).toBe(
+      `Assistant: [Tool call: Write({"content":"${'a'.repeat(987)}...[truncated])]`
+    );
+    expect(
+      Array.from(straddlingResult.messagesPrompt).every((ch) => {
+        const c = ch.codePointAt(0) ?? 0;
+        return c < 0xd800 || c > 0xdfff;
+      })
+    ).toBe(true);
+
+    // 986 'a' units put the emoji at indices 998..999, closing cleanly at the 1000-unit limit.
+    const closingValue = 'a'.repeat(986) + emoji.repeat(20);
+    const closingResult = convertToClaudeCodeMessages([
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: 'call-2',
+            toolName: 'Write',
+            input: { content: closingValue },
+          },
+        ],
+      },
+    ]);
+
+    expect(closingResult.messagesPrompt).toBe(
+      `Assistant: [Tool call: Write({"content":"${'a'.repeat(986)}${emoji}...[truncated])]`
+    );
+  });
+
   it('should pair tool calls with tool results in a multi-turn replay', () => {
     const prompt = [
       { role: 'user', content: [{ type: 'text', text: 'What is in /x?' }] },
