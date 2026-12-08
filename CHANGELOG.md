@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Documented opt-in SSH agent forwarding for `git`/`ssh`** ([#220](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/220)) - `SSH_AUTH_SOCK` and `SSH_AGENT_PID` remain excluded from the default subprocess environment allowlist, so the host's agent socket is not forwarded unless explicitly passed. The README now documents how to opt in via `env: { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK }` (only the socket is needed) and notes that a per-model `env` replaces provider-level `defaultSettings.env`, backed by regression tests covering default omission and explicit opt-in forwarding.
+
 ## [4.5.0] - 2026-12-08
 
 ### Added
