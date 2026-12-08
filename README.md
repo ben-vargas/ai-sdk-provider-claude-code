@@ -478,7 +478,9 @@ SDK 0.3.x treats `Options.env` as a full **replacement** for the subprocess envi
 - **Proxy/TLS** — `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (upper- and lowercase), `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`
 - **Cloud extras** — `GCLOUD_PROJECT`, `CLOUD_ML_REGION`
 
-Variables outside this list are not inherited by the subprocess; pass them explicitly via the `env` setting if needed. The provider also sets `CLAUDE_AGENT_SDK_CLIENT_APP` to `ai-sdk-provider-claude-code/<version>` (used in the SDK's User-Agent) unless you already set it via the process environment, the `env` setting, or `sdkOptions.env`.
+Variables outside this list are not inherited by the subprocess; pass them explicitly via the `env` setting if needed. For example, SSH agent variables (`SSH_AUTH_SOCK`, `SSH_AGENT_PID`) are omitted by default because any permitted subprocess that can reach the agent socket can ask it to authenticate as you without reading the private key. To opt in for `git` or `ssh` in the Bash tool, pass the socket explicitly: `env: { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK }` (only `SSH_AUTH_SOCK` is needed, not `SSH_AGENT_PID`). Note that a per-model `env` setting replaces provider-level `defaultSettings.env` rather than merging with it, so repeat opted-in variables like `SSH_AUTH_SOCK` if a model overrides `env`.
+
+The provider also sets `CLAUDE_AGENT_SDK_CLIENT_APP` to `ai-sdk-provider-claude-code/<version>` (used in the SDK's User-Agent) unless you already set it via the process environment, the `env` setting, or `sdkOptions.env`.
 
 ## Mid-Session Message Injection
 
