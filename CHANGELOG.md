@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Documented opt-in SSH agent forwarding for `git`/`ssh`** ([#220](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/220)) - `SSH_AUTH_SOCK` and `SSH_AGENT_PID` remain excluded from the default subprocess environment allowlist, so the host's agent socket is not forwarded unless explicitly passed. The README now documents how to opt in via `env: { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK }` (only the socket is needed) and notes that a per-model `env` replaces provider-level `defaultSettings.env`, backed by regression tests covering default omission and explicit opt-in forwarding.
+
 ### Fixed
 
 - **No false warning when combining `allowedTools` and `disallowedTools`; tool permission docs corrected** ([#212](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/212)) - Validation warned "Both allowedTools and disallowedTools are specified. Only allowedTools will be used." That was never true: the provider forwards both lists unchanged and the CLI applies both, with matching deny rules taking precedence. The warning is removed (forwarding is unchanged). The README, `ClaudeCodeSettings` JSDoc, guides, and `tool-management.ts` example no longer say the lists can't be combined or that `allowedTools` is an allowlist. `allowedTools` only pre-approves tools (they run without prompting); use `tools` to restrict which built-in tools exist (`tools: []` disables them all), and control MCP tools separately.
