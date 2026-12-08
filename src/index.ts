@@ -137,6 +137,7 @@ export type {
   SessionEndHookInput,
   StopHookInput,
   StopFailureHookInput,
+  InterruptHookInput,
   SubagentStartHookInput,
   SubagentStopHookInput,
   PreCompactHookInput,

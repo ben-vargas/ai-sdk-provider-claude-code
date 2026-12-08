@@ -662,25 +662,22 @@ export interface ClaudeCodeSettings {
   /**
    * How the stdio, SSE and HTTP `mcpServers` reach Claude Code. In-process
    * servers (`createSdkMcpServer`) are not affected.
-   * - 'argv' sends them in one `--mcp-config` flag, which puts each server's
-   *   `env` and `headers` on the command line, where other users of the
-   *   machine can read them.
-   * - 'initialize' sends them over stdin in the initialize request, so `env`
-   *   and `headers` stay off the command line. Requires Claude Code 2.1.326+
-   *   (the bundled binary qualifies); an older binary started through
-   *   `pathToClaudeCodeExecutable` or `spawnClaudeCodeProcess` exits at
-   *   startup or has its session ended with an error.
+   * - 'initialize' (default since SDK 0.3.333) sends them over stdin in the
+   *   initialize request, so `env` and `headers` stay off the command line.
+   *   Requires Claude Code 2.1.326+ (the bundled binary qualifies); an older
+   *   binary started through `pathToClaudeCodeExecutable` or
+   *   `spawnClaudeCodeProcess` fails at startup unless `'argv'` is set.
+   *   `initializationResult().mcp_servers_applied` reports whether Claude Code
+   *   accepted the servers at launch (if `false`, the session may run without
+   *   them with a process warning). Servers delivered this way are not
+   *   inherited by child Claude Code processes (such as background sessions).
+   * - 'argv' sends them in one `--mcp-config` flag: works with any Claude
+   *   Code version, but puts each server's `env` and `headers` on the command
+   *   line, where other users of the machine can read them.
    *
    * A launch given `--sdk-url` (through `extraArgs` or `executableArgs`)
    * always uses `--mcp-config`, whatever this is set to.
-   *
-   * The SDK has deprecated 'argv' as the default and will switch it to
-   * 'initialize' in a future release. While this is unset, an app that starts
-   * its own Claude Code (`pathToClaudeCodeExecutable` or
-   * `spawnClaudeCodeProcess`) with stdio, SSE or HTTP servers gets a Node
-   * `DeprecationWarning` (code `CLAUDE_SDK_MCP_SERVERS_ARGV_DEPRECATED`) once
-   * per process, except on a `--sdk-url` launch; set either value to stop it.
-   * @default 'argv'
+   * @default 'initialize'
    */
   mcpServersDelivery?: Options['mcpServersDelivery'];
 

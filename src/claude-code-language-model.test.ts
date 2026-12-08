@@ -1530,6 +1530,69 @@ describe('ClaudeCodeLanguageModel', () => {
       });
     });
 
+    describe.each(['doGenerate', 'doStream'] as const)(
+      'auto_mode_unchecked error handling (%s)',
+      (method) => {
+        it('does not misclassify unchecked auto-mode denials as authentication errors when assistant prose mentions authentication', async () => {
+          vi.mocked(mockQuery).mockClear();
+          vi.mocked(mockQuery).mockReturnValue({
+            async *[Symbol.asyncIterator]() {
+              yield {
+                type: 'result',
+                subtype: 'success',
+                is_error: true,
+                result: 'I could not finish reviewing the authentication module.',
+                session_id: 's-auto-unchecked',
+                usage: { input_tokens: 10, output_tokens: 5 },
+                permission_denials: [
+                  {
+                    tool_name: 'Bash',
+                    tool_use_id: 'toolu_unchecked_1',
+                    tool_input: { command: 'git status' },
+                    auto_mode_unchecked: 'no_verdict',
+                  },
+                ],
+              };
+            },
+          } as any);
+
+          const model = new ClaudeCodeLanguageModel({
+            id: 'sonnet',
+            settings: { permissionMode: 'auto' },
+          });
+          const options: LanguageModelV4CallOptions = {
+            prompt: [{ role: 'user', content: [{ type: 'text', text: 'check repo' }] }],
+          };
+
+          let caught: unknown;
+          if (method === 'doGenerate') {
+            try {
+              await model.doGenerate(options);
+            } catch (err) {
+              caught = err;
+            }
+          } else {
+            const { stream } = await model.doStream(options);
+            const reader = stream.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value.type === 'error') {
+                caught = value.error;
+              }
+            }
+          }
+
+          expect(caught).toBeInstanceOf(APICallError);
+          expect(isAuthenticationError(caught)).toBe(false);
+          expect(isTimeoutError(caught)).toBe(false);
+          expect((caught as APICallError).isRetryable).toBe(false);
+          expect((caught as Error).message).toContain('unchecked auto-mode permission denial');
+          expect((caught as Error).message).toContain('no_verdict');
+        });
+      }
+    );
+
     it('should pass through onUserDialog and supportedDialogKinds', async () => {
       const onUserDialog = vi.fn(async () => ({ behavior: 'cancelled' as const }));
       const modelWithDialogs = new ClaudeCodeLanguageModel({
