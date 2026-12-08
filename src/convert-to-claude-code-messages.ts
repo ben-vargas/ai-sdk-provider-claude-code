@@ -6,6 +6,8 @@ import type {
 import { detectMediaType } from '@ai-sdk/provider-utils';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
+import { sliceUnitsWellFormed } from './truncate-at-codepoint.js';
+
 type SDKUserContentPart = SDKUserMessage['message']['content'][number];
 type ToolResultContentPart = Extract<
   LanguageModelV4ToolResultOutput,
@@ -61,7 +63,7 @@ function serializeToolCallInput(input: unknown): string {
   }
 
   if (serialized.length > MAX_TOOL_CALL_INPUT_LENGTH) {
-    return `${serialized.slice(0, MAX_TOOL_CALL_INPUT_LENGTH)}...[truncated]`;
+    return `${sliceUnitsWellFormed(serialized, MAX_TOOL_CALL_INPUT_LENGTH)}...[truncated]`;
   }
   return serialized;
 }

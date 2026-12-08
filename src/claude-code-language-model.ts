@@ -28,6 +28,7 @@ import type {
   MessageInjector,
 } from './types.js';
 import { convertToClaudeCodeMessages } from './convert-to-claude-code-messages.js';
+import { sliceUnitsWellFormed } from './truncate-at-codepoint.js';
 import {
   createAPICallError,
   createAuthenticationError,
@@ -1149,7 +1150,8 @@ function truncateToolResultForStream(
 ): unknown {
   if (typeof result === 'string') {
     if (result.length <= maxSize) return result;
-    return result.slice(0, maxSize) + `\n...[truncated ${result.length - maxSize} chars]`;
+    const kept = sliceUnitsWellFormed(result, maxSize);
+    return kept + `\n...[truncated ${result.length - kept.length} chars]`;
   }
 
   if (typeof result !== 'object' || result === null) return result;
@@ -1168,9 +1170,8 @@ function truncateToolResultForStream(
     }
 
     if (largestIndex >= 0 && largestSize > maxSize) {
-      const truncatedValue =
-        (result[largestIndex] as string).slice(0, maxSize) +
-        `\n...[truncated ${largestSize - maxSize} chars]`;
+      const kept = sliceUnitsWellFormed(result[largestIndex] as string, maxSize);
+      const truncatedValue = kept + `\n...[truncated ${largestSize - kept.length} chars]`;
       const cloned = [...result];
       cloned[largestIndex] = truncatedValue;
       return cloned;
@@ -1192,9 +1193,8 @@ function truncateToolResultForStream(
   }
 
   if (largestKey && largestSize > maxSize) {
-    const truncatedValue =
-      (obj[largestKey] as string).slice(0, maxSize) +
-      `\n...[truncated ${largestSize - maxSize} chars]`;
+    const kept = sliceUnitsWellFormed(obj[largestKey] as string, maxSize);
+    const truncatedValue = kept + `\n...[truncated ${largestSize - kept.length} chars]`;
     return { ...obj, [largestKey]: truncatedValue };
   }
 
