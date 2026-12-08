@@ -406,6 +406,35 @@ export interface ClaudeCodeSettings {
   perTaskStopAffordance?: boolean;
 
   /**
+   * Let Claude Code dispatch a standalone slash command typed by the user
+   * instead of prefixing it with `Human:`.
+   *
+   * Applies to any single-message call (including resumed sessions and reused
+   * model instances) containing one user message with one text part beginning
+   * with `/` and no non-empty AI SDK `system` message. Move system
+   * instructions to `settings.systemPrompt` if you need both.
+   *
+   * Security and behavior notes:
+   * - Commands are not filtered: any command the CLI supports in an SDK
+   *   session is dispatched, including state-changing built-ins such as
+   *   `/clear`, `/model`, and `/effort`.
+   * - `/clear` returns an empty response and a new session ID. A model
+   *   configured with an explicit `resume` keeps reopening the original
+   *   session on later calls; create a model with `resume: <new id>` to
+   *   continue the cleared conversation.
+   * - Custom project/user commands (`.claude/commands`, skills) require
+   *   `settingSources` (e.g., `['project']`) because the provider defaults to
+   *   `settingSources: []`.
+   * - Enable only for text the end user directly typed—prefer a dedicated
+   *   model instance for user-typed turns rather than `defaultSettings` if
+   *   your app also sends assembled prompts.
+   * - `verbatimPrompts: true` disables CLI slash-command dispatch.
+   *
+   * @default false
+   */
+  allowSlashCommands?: boolean;
+
+  /**
    * Send every user message with `client_composed: true`, so Claude Code
    * delivers the prompt text as written: no `@path` file-mention expansion and
    * no slash-command dispatch. Use when prompts are assembled from content the
@@ -420,7 +449,7 @@ export interface ClaudeCodeSettings {
    * bundled binary qualifies); older CLIs ignore it. Unset keeps the SDK
    * default (`false`).
    *
-   * Provider notes: ordinary AI SDK user prompt text is prefixed with
+   * Provider notes: by default, ordinary AI SDK user prompt text is prefixed with
    * `Human:`, so a leading slash in that text does not reach the CLI as a
    * leading command. Messages sent through `MessageInjector` or
    * `Query.streamInput()` are not prefixed; this setting applies to those too.

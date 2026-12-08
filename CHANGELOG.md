@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`allowSlashCommands` setting** ([#218](https://github.com/ben-vargas/ai-sdk-provider-claude-code/pull/218)) - Opt-in boolean setting (default `false`) that omits the `Human:` prefix for a standalone single-message user prompt with one text part starting with `/`, allowing Claude Code to dispatch user-typed slash commands in both string and streaming input modes (including resumed sessions). Whitespace-only AI SDK `system` messages are ignored; a non-empty AI SDK `system` message keeps ordinary formatting and emits a call warning pointing to `settings.systemPrompt`. Commands are not filtered: any the CLI supports in an SDK session run (including built-ins like `/clear`, `/model`, and `/effort`); custom project/user commands require `settingSources`. Validation warns if combined with `verbatimPrompts: true`.
+
 ### Changed
 
 - **Documented opt-in SSH agent forwarding for `git`/`ssh`** ([#220](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/220)) - `SSH_AUTH_SOCK` and `SSH_AGENT_PID` remain excluded from the default subprocess environment allowlist, so the host's agent socket is not forwarded unless explicitly passed. The README now documents how to opt in via `env: { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK }` (only the socket is needed) and notes that a per-model `env` replaces provider-level `defaultSettings.env`, backed by regression tests covering default omission and explicit opt-in forwarding.
