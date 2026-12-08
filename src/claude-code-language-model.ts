@@ -2426,7 +2426,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: false,
       });
     }
@@ -2461,7 +2461,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
           isErrorWithMessage(error) && error.message ? error.message : 'Request timed out'
         ),
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         errorKind,
         // Don't specify timeoutMs since we don't know the actual timeout value
         // It's controlled by the consumer via AbortSignal
@@ -2483,7 +2483,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: true,
       });
     }
@@ -2502,7 +2502,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         errorKind,
         exitCode,
         stderr,
-        promptExcerpt: messagesPrompt.substring(0, 200),
+        promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
         isRetryable: false,
       });
     }
@@ -2520,7 +2520,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       errorKind,
       exitCode: exitCode,
       stderr,
-      promptExcerpt: messagesPrompt.substring(0, 200),
+      promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
       isRetryable,
     });
   }
@@ -3626,7 +3626,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       } else {
         throw createAPICallError({
           message: MISSING_STRUCTURED_OUTPUT_ERROR_MESSAGE,
-          promptExcerpt: messagesPrompt.substring(0, 200),
+          promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
           isRetryable: false,
         });
       }
@@ -5144,7 +5144,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
                 if (recoveredJsonText === undefined) {
                   throw createAPICallError({
                     message: MISSING_STRUCTURED_OUTPUT_ERROR_MESSAGE,
-                    promptExcerpt: messagesPrompt.substring(0, 200),
+                    promptExcerpt: sliceUnitsWellFormed(messagesPrompt, 200),
                     isRetryable: false,
                   });
                 }

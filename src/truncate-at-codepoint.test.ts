@@ -25,6 +25,21 @@ describe('sliceUnitsWellFormed', () => {
   it('returns the value unchanged when it already fits', () => {
     expect(sliceUnitsWellFormed(`ab${EMOJI}`, 4)).toBe(`ab${EMOJI}`);
   });
+
+  it('returns an empty string for non-positive, NaN, or -Infinity limits', () => {
+    expect(sliceUnitsWellFormed(`ab${EMOJI}`, 0)).toBe('');
+    expect(sliceUnitsWellFormed(`ab${EMOJI}`, -1)).toBe('');
+    expect(sliceUnitsWellFormed(`ab${EMOJI}`, -10)).toBe('');
+    expect(sliceUnitsWellFormed(`ab${EMOJI}`, Number.NaN)).toBe('');
+    expect(sliceUnitsWellFormed(`ab${EMOJI}`, Number.NEGATIVE_INFINITY)).toBe('');
+  });
+
+  it('handles Infinity, fractional limits, and max = 1 boundaries', () => {
+    expect(sliceUnitsWellFormed(`ab${EMOJI}c`, Number.POSITIVE_INFINITY)).toBe(`ab${EMOJI}c`);
+    expect(sliceUnitsWellFormed(`ab${EMOJI}c`, 3.9)).toBe('ab');
+    expect(sliceUnitsWellFormed(`${EMOJI}a`, 1)).toBe('');
+    expect(sliceUnitsWellFormed(`a${EMOJI}`, 1)).toBe('a');
+  });
 });
 
 describe('tool result truncation on a code-point boundary', () => {
@@ -33,27 +48,79 @@ describe('tool result truncation on a code-point boundary', () => {
       toolCallId: string,
       toolName: string,
       result: unknown,
-      isError: boolean
-    ): { result: unknown };
+      isError: boolean,
+      parentToolCallId: string | null | undefined
+    ): {
+      result: unknown;
+      providerMetadata?: {
+        'claude-code'?: {
+          rawResult: string;
+          rawResultTruncated: boolean;
+          parentToolCallId: string | null;
+        };
+      };
+    };
   };
 
-  it.each([9998, 9999, 10000])(
-    'string result, first emoji at index %i: well-formed and counts the dropped units',
-    (start) => {
+  it.each([
+    { start: 9998, expectedKept: `${'a'.repeat(9998)}${EMOJI}`, keptUnits: 10000 },
+    { start: 9999, expectedKept: 'a'.repeat(9999), keptUnits: 9999 },
+    { start: 10000, expectedKept: 'a'.repeat(10000), keptUnits: 10000 },
+  ])(
+    'string result, first emoji at index $start: well-formed and counts the dropped units',
+    ({ start, expectedKept, keptUnits }) => {
       const value = emojiFrom(start);
-      const kept = sliceUnitsWellFormed(value, 10000);
-      const { result } = model.buildToolResultPart('t1', 'Bash', value, false);
-      expect(result).toBe(`${kept}\n...[truncated ${value.length - kept.length} chars]`);
-      expect(isWellFormed(result as string)).toBe(true);
+      const expected = `${expectedKept}\n...[truncated ${value.length - keptUnits} chars]`;
+      const part = model.buildToolResultPart('t1', 'Bash', value, false, null);
+
+      expect(part.result).toBe(expected);
+      expect(isWellFormed(part.result as string)).toBe(true);
+      expect(part.providerMetadata?.['claude-code']).toEqual({
+        rawResult: expected,
+        rawResultTruncated: true,
+        parentToolCallId: null,
+      });
+      expect(isWellFormed(part.providerMetadata?.['claude-code']?.rawResult ?? '')).toBe(true);
     }
   );
 
-  it('array and object results: the largest string is cut on a code-point boundary', () => {
+  it('array and object results: largest string and rawResult are cut on a code-point boundary', () => {
     const value = emojiFrom(9999);
-    const expected = `${sliceUnitsWellFormed(value, 10000)}\n...[truncated ${value.length - 9999} chars]`;
-    const array = model.buildToolResultPart('t1', 'Bash', ['head', value], false);
-    expect((array.result as string[])[1]).toBe(expected);
-    const object = model.buildToolResultPart('t1', 'Bash', { stdout: value }, false);
-    expect((object.result as { stdout: string }).stdout).toBe(expected);
+    const expected = `${'a'.repeat(9999)}\n...[truncated ${value.length - 9999} chars]`;
+
+    const arrayPart = model.buildToolResultPart('t1', 'Bash', ['head', value], false, null);
+    expect((arrayPart.result as string[])[1]).toBe(expected);
+    expect(isWellFormed((arrayPart.result as string[])[1])).toBe(true);
+    const arrayRaw = arrayPart.providerMetadata?.['claude-code']?.rawResult;
+    expect(typeof arrayRaw).toBe('string');
+    expect(arrayRaw?.length).toBeGreaterThan(10000);
+    expect(arrayPart.providerMetadata?.['claude-code']?.rawResultTruncated).toBe(true);
+    expect(isWellFormed(arrayRaw as string)).toBe(true);
+
+    const objectPart = model.buildToolResultPart('t1', 'Bash', { stdout: value }, false, null);
+    expect((objectPart.result as { stdout: string }).stdout).toBe(expected);
+    expect(isWellFormed((objectPart.result as { stdout: string }).stdout)).toBe(true);
+    const objectRaw = objectPart.providerMetadata?.['claude-code']?.rawResult;
+    expect(typeof objectRaw).toBe('string');
+    expect(objectRaw?.length).toBeGreaterThan(10000);
+    expect(objectPart.providerMetadata?.['claude-code']?.rawResultTruncated).toBe(true);
+    expect(isWellFormed(objectRaw as string)).toBe(true);
+
+    // '{"stdout":"' is 11 code units, so 9988 'a' units place the emoji across indices 9999..10000
+    // in the JSON-serialized rawResult string itself.
+    const rawStraddlingValue = emojiFrom(9988);
+    const rawStraddlingPart = model.buildToolResultPart(
+      't2',
+      'Bash',
+      { stdout: rawStraddlingValue },
+      false,
+      null
+    );
+    const rawJson = JSON.stringify({ stdout: rawStraddlingValue });
+    const expectedRaw = `{"stdout":"${'a'.repeat(9988)}\n...[truncated ${rawJson.length - 9999} chars]`;
+    expect(rawStraddlingPart.providerMetadata?.['claude-code']?.rawResult).toBe(expectedRaw);
+    expect(isWellFormed(rawStraddlingPart.providerMetadata?.['claude-code']?.rawResult ?? '')).toBe(
+      true
+    );
   });
 });

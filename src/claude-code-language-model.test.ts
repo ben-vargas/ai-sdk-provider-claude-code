@@ -12465,3 +12465,148 @@ describe('structured output hardening', () => {
     });
   });
 });
+
+describe('promptExcerpt truncation on a code-point boundary', () => {
+  const emoji = '\u{1F3AC}'; // two UTF-16 code units
+  // 'Human: ' is 7 code units, so 192 'a' units put the emoji across indices 199..200.
+  const straddlingPromptText = 'a'.repeat(192) + emoji.repeat(10);
+  const expectedExcerpt = `Human: ${'a'.repeat(192)}`;
+  const isWellFormed = (s: string): boolean =>
+    Array.from(s).every((ch) => {
+      const c = ch.codePointAt(0) ?? 0;
+      return c < 0xd800 || c > 0xdfff;
+    });
+  const failingQuery = (err: Error) => ({
+    [Symbol.asyncIterator]: () => ({
+      next: () => Promise.reject(err),
+    }),
+  });
+
+  const assertWellFormedExcerpt = (error: unknown) => {
+    expect(APICallError.isInstance(error)).toBe(true);
+    const apiError = error as APICallError;
+    const metadata = getErrorMetadata(apiError);
+    expect(metadata?.promptExcerpt).toBe(expectedExcerpt);
+    expect(apiError.requestBodyValues).toEqual({ prompt: expectedExcerpt });
+    expect(isWellFormed(metadata?.promptExcerpt ?? '')).toBe(true);
+  };
+
+  it.each([
+    {
+      label: 'billing_error assistant error',
+      makeMock: () => ({
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'assistant',
+            error: 'billing_error',
+            message: { type: 'message', role: 'assistant', content: [] },
+            session_id: 'excerpt-billing-session',
+          };
+          yield {
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            errors: ['billing failed'],
+            session_id: 'excerpt-billing-session',
+          };
+        },
+      }),
+    },
+    {
+      label: 'timeout error',
+      makeMock: () =>
+        failingQuery(Object.assign(new Error('Request timeout'), { code: 'ETIMEDOUT' })),
+    },
+    {
+      label: 'overloaded error',
+      makeMock: () => failingQuery(new Error('API overloaded')),
+    },
+    {
+      label: 'model_not_found error',
+      makeMock: () => failingQuery(new Error('model_not_found: invalid')),
+    },
+    {
+      label: 'general SDK error',
+      makeMock: () => failingQuery(new Error('unexpected CLI failure')),
+    },
+  ])('does not split a surrogate pair in promptExcerpt on $label', async ({ makeMock }) => {
+    const testModel = new ClaudeCodeLanguageModel({ id: 'sonnet' });
+    vi.mocked(mockQuery).mockReturnValue(makeMock() as any);
+
+    let caught: unknown;
+    try {
+      await testModel.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: straddlingPromptText }] }],
+      } as any);
+    } catch (error) {
+      caught = error;
+    }
+
+    assertWellFormedExcerpt(caught);
+  });
+
+  it('does not split a surrogate pair in promptExcerpt when doGenerate misses structured_output', async () => {
+    const testModel = new ClaudeCodeLanguageModel({ id: 'sonnet' });
+    vi.mocked(mockQuery).mockReturnValue({
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'Not JSON at all.' }] },
+        };
+        yield {
+          type: 'result',
+          subtype: 'success',
+          session_id: 'missing-so-gen',
+          usage: { input_tokens: 1, output_tokens: 1 },
+        };
+      },
+    } as any);
+
+    let caught: unknown;
+    try {
+      await testModel.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: straddlingPromptText }] }],
+        responseFormat: { type: 'json', schema: { type: 'object' } },
+      } as any);
+    } catch (error) {
+      caught = error;
+    }
+
+    assertWellFormedExcerpt(caught);
+  });
+
+  it('does not split a surrogate pair in promptExcerpt when doStream misses structured_output', async () => {
+    const testModel = new ClaudeCodeLanguageModel({ id: 'sonnet' });
+    vi.mocked(mockQuery).mockReturnValue({
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'Not JSON at all.' }] },
+        };
+        yield {
+          type: 'result',
+          subtype: 'success',
+          session_id: 'missing-so-stream',
+          usage: { input_tokens: 1, output_tokens: 1 },
+        };
+      },
+    } as any);
+
+    const result = await testModel.doStream({
+      prompt: [{ role: 'user', content: [{ type: 'text', text: straddlingPromptText }] }],
+      responseFormat: { type: 'json', schema: { type: 'object' } },
+    } as any);
+
+    const reader = result.stream.getReader();
+    const chunks: any[] = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+    }
+
+    const errorChunk = chunks.find((c) => c.type === 'error');
+    expect(errorChunk).toBeDefined();
+    assertWellFormedExcerpt(errorChunk.error);
+  });
+});
