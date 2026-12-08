@@ -368,6 +368,7 @@ function serializeToolResultOutput(
  * Handles system prompts, user messages, assistant responses, and tool interactions.
  *
  * @param prompt - The AI SDK LanguageModelV4 prompt containing messages
+ * @param allowSlashCommands - Pass a single user-typed slash command directly to Claude Code
  * @returns An object containing the formatted message prompt and optional system prompt
  *
  * @example
@@ -383,7 +384,10 @@ function serializeToolResultOutput(
  *   (inputs truncated at 1000 characters), pairing with `Tool Result (name): ...` lines
  * - JSON schema enforcement is handled natively by the SDK's outputFormat option (v0.1.45+)
  */
-export function convertToClaudeCodeMessages(prompt: LanguageModelV4Prompt): {
+export function convertToClaudeCodeMessages(
+  prompt: LanguageModelV4Prompt,
+  allowSlashCommands = false
+): {
   messagesPrompt: string;
   systemPrompt?: string;
   warnings?: string[];
@@ -396,6 +400,11 @@ export function convertToClaudeCodeMessages(prompt: LanguageModelV4Prompt): {
   const streamingSegments: StreamingSegment[] = [];
   const imageMap = new Map<number, SDKUserContentPart[]>();
   let hasImageParts = false;
+  const nonSystemCount = prompt.filter((message) => message.role !== 'system').length;
+  const hasNonEmptySystem = prompt.some(
+    (message) => message.role === 'system' && message.content.trim().length > 0
+  );
+  let dispatchedSlashCommand = false;
 
   const addSegment = (formatted: string): number => {
     streamingSegments.push({ formatted });
@@ -463,11 +472,25 @@ export function convertToClaudeCodeMessages(prompt: LanguageModelV4Prompt): {
         }
 
         const textContent = textParts.join('\n');
-        const segmentIndex = addSegment(textContent ? `Human: ${textContent}` : '');
-
-        if (textContent) {
-          messages.push(`Human: ${textContent}`);
+        const isStandaloneSlashCandidate =
+          allowSlashCommands &&
+          nonSystemCount === 1 &&
+          message.content.length === 1 &&
+          message.content[0]?.type === 'text' &&
+          textContent.startsWith('/');
+        const isCommand = isStandaloneSlashCandidate && !hasNonEmptySystem;
+        if (isStandaloneSlashCandidate && hasNonEmptySystem) {
+          addWarning(
+            'allowSlashCommands is enabled, but the prompt includes a system message, which is inlined ahead of the user prompt and prevents slash-command dispatch. Move system instructions to settings.systemPrompt to dispatch slash commands.'
+          );
         }
+        if (isCommand) {
+          dispatchedSlashCommand = true;
+        }
+        const formatted = textContent && (isCommand ? textContent : `Human: ${textContent}`);
+        const segmentIndex = addSegment(formatted);
+
+        if (formatted) messages.push(formatted);
 
         for (const imagePart of imageParts) {
           addImageForSegment(segmentIndex, imagePart);
@@ -587,8 +610,10 @@ export function convertToClaudeCodeMessages(prompt: LanguageModelV4Prompt): {
   // Combine system prompt with messages
   let finalPrompt = '';
 
-  // Add system prompt at the beginning if present
-  if (systemPrompt) {
+  // Add system prompt at the beginning if present (skip whitespace-only system
+  // messages on dispatched slash commands so the leading `/` stays at index 0,
+  // matching streamingContentParts).
+  if (systemPrompt && !dispatchedSlashCommand) {
     finalPrompt = systemPrompt;
   }
 

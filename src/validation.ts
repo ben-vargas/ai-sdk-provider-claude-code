@@ -183,6 +183,7 @@ export const claudeCodeSettingsSchema = z
     agentProgressSummaries: z.boolean().optional(),
     includeHookEvents: z.boolean().optional(),
     perTaskStopAffordance: z.boolean().optional(),
+    allowSlashCommands: z.boolean().optional(),
     verbatimPrompts: z.boolean().optional(),
     onSdkMessage: z
       .any()
@@ -592,6 +593,12 @@ export function validateSettings(settings: unknown): {
         'supportedDialogKinds is set without onUserDialog. The SDK requires the onUserDialog callback to render declared dialog kinds and throws when a non-empty list is passed without it; provide onUserDialog or remove supportedDialogKinds.'
       );
       return { valid: false, warnings, errors };
+    }
+
+    if (validSettings.allowSlashCommands === true && effective('verbatimPrompts') === true) {
+      warnings.push(
+        'Both allowSlashCommands and verbatimPrompts are enabled. verbatimPrompts disables Claude Code slash-command dispatch, so allowSlashCommands will have no effect.'
+      );
     }
 
     // Warn about Skills configuration issues. Both allowedTools and
