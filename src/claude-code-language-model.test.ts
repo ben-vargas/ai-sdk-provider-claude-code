@@ -1102,6 +1102,119 @@ describe('ClaudeCodeLanguageModel', () => {
       });
     });
 
+    describe.each(['doGenerate', 'doStream'] as const)('allowSlashCommands (%s)', (method) => {
+      const resultMessage = () => ({
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            session_id: 's-slash',
+            usage: { input_tokens: 0, output_tokens: 0 },
+          };
+        },
+      });
+
+      async function invoke(
+        model: ClaudeCodeLanguageModel,
+        prompt: LanguageModelV3CallOptions['prompt']
+      ) {
+        vi.mocked(mockQuery).mockClear();
+        vi.mocked(mockQuery).mockReturnValue(resultMessage() as any);
+        const options: LanguageModelV3CallOptions = { prompt };
+        let warnings: unknown[] = [];
+        const parts: any[] = [];
+        if (method === 'doGenerate') {
+          const res = await model.doGenerate(options);
+          warnings = res.warnings;
+        } else {
+          const { stream } = await model.doStream(options);
+          const reader = stream.getReader();
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            parts.push(value);
+            if (value.type === 'stream-start') {
+              warnings = value.warnings;
+            }
+          }
+        }
+        const call = vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        return { call, warnings, parts };
+      }
+
+      async function readFirstStreamingPrompt(prompt: unknown) {
+        expect(typeof prompt).not.toBe('string');
+        const iter = (prompt as AsyncIterable<any>)[Symbol.asyncIterator]();
+        const first = await iter.next();
+        return first.value;
+      }
+
+      it('omits Human: prefix for standalone slash commands in string input only when enabled', async () => {
+        const prompt: LanguageModelV3CallOptions['prompt'] = [
+          { role: 'user', content: [{ type: 'text', text: '/project:review arg' }] },
+        ];
+        const disabled = await invoke(
+          new ClaudeCodeLanguageModel({ id: 'sonnet', settings: { streamingInput: 'off' } }),
+          prompt
+        );
+        expect(disabled.call.prompt).toBe('Human: /project:review arg');
+
+        const enabled = await invoke(
+          new ClaudeCodeLanguageModel({
+            id: 'sonnet',
+            settings: { allowSlashCommands: true, streamingInput: 'off' },
+          }),
+          prompt
+        );
+        expect(enabled.call.prompt).toBe('/project:review arg');
+      });
+
+      it('omits Human: prefix for standalone slash commands in streaming input and resumed calls', async () => {
+        const prompt: LanguageModelV3CallOptions['prompt'] = [
+          { role: 'user', content: [{ type: 'text', text: '/clear' }] },
+        ];
+        const { call, parts } = await invoke(
+          new ClaudeCodeLanguageModel({
+            id: 'sonnet',
+            settings: {
+              allowSlashCommands: true,
+              streamingInput: 'always',
+              resume: 'existing-session-123',
+            },
+          }),
+          prompt
+        );
+        expect(call.options.resume).toBe('existing-session-123');
+        const firstMsg = await readFirstStreamingPrompt(call.prompt);
+        expect(firstMsg.message.content).toEqual([{ type: 'text', text: '/clear' }]);
+        if (method === 'doStream') {
+          expect(parts.some((p) => p.type === 'error')).toBe(false);
+          expect(parts.some((p) => p.type === 'finish' && p.finishReason.unified === 'stop')).toBe(
+            true
+          );
+        }
+      });
+
+      it('surfaces a warning when a non-empty AI SDK system message skips slash-command dispatch', async () => {
+        const { call, warnings } = await invoke(
+          new ClaudeCodeLanguageModel({
+            id: 'sonnet',
+            settings: { allowSlashCommands: true, streamingInput: 'off' },
+          }),
+          [
+            { role: 'system', content: 'Be brief.' },
+            { role: 'user', content: [{ type: 'text', text: '/review' }] },
+          ]
+        );
+        expect(call.prompt).toBe('Be brief.\n\nHuman: /review');
+        expect(
+          warnings.some(
+            (w: any) => w.type === 'other' && String(w.message).includes('settings.systemPrompt')
+          )
+        ).toBe(true);
+      });
+    });
+
     it('should pass through onUserDialog and supportedDialogKinds', async () => {
       const onUserDialog = vi.fn(async () => ({ behavior: 'cancelled' as const }));
       const modelWithDialogs = new ClaudeCodeLanguageModel({
