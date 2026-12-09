@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Throwing or rejecting message-injection `onResult` callbacks are isolated and logged** - When a session ends with queued `MessageInjector.inject()` messages, the injector now drains the queue and marks itself closed before invoking each `onResult(false)` callback, and every `onResult` invocation (session-end `false`, post-yield delivery `true`, and late post-close `false`) catches both synchronous throws and returned promise rejections and logs them via `logger.warn` (with stack at `debug`) instead of skipping remaining queued callbacks, escaping as unhandled rejections, or aborting the active query.
+
 ## [4.6.0] - 2026-12-08
 
 ### Added
