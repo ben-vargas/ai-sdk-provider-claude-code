@@ -723,6 +723,51 @@ type ToolStreamState = {
 };
 
 /**
+ * Invokes a user-supplied callback safely without letting synchronous throws or
+ * returned promise rejections escape into provider internals.
+ */
+function invokeUserCallback<T>(
+  logger: Logger | undefined,
+  callbackName: string,
+  callback: ((value: T) => void | PromiseLike<void>) | undefined,
+  value: T
+): void {
+  if (!callback) {
+    return;
+  }
+
+  const logError = (error: unknown) => {
+    try {
+      let message: string;
+      if (error instanceof Error) {
+        message = error.message;
+      } else {
+        try {
+          message = String(error);
+        } catch {
+          message = '[unstringifiable error]';
+        }
+      }
+      logger?.warn(`[claude-code] ${callbackName} callback failed; ignoring error: ${message}`);
+      if (error instanceof Error && error.stack) {
+        logger?.debug(`[claude-code] ${callbackName} callback stack: ${error.stack}`);
+      }
+    } catch {
+      // Never let a throwing logger interrupt remaining callbacks or reject a detached promise.
+    }
+  };
+
+  try {
+    const result = (callback as (value: T) => unknown)(value);
+    if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+      void Promise.resolve(result).catch(logError);
+    }
+  } catch (error: unknown) {
+    logError(error);
+  }
+}
+
+/**
  * Queued injection item with content and optional delivery callback.
  */
 type QueuedInjection = {
@@ -738,7 +783,7 @@ type QueuedInjection = {
  * Note: getNextItem returns the full QueuedInjection so the consumer can call onResult
  * AFTER successfully yielding, avoiding a race condition with outputStreamEnded.
  */
-function createMessageInjector(): {
+function createMessageInjector(logger?: Logger): {
   injector: MessageInjector;
   getNextItem: () => Promise<QueuedInjection | null>;
   notifySessionEnded: () => void;
@@ -751,7 +796,7 @@ function createMessageInjector(): {
     inject(content, onResult) {
       if (closed) {
         // Already closed - immediately notify not delivered
-        onResult?.(false);
+        invokeUserCallback(logger, 'onResult', onResult, false);
         return;
       }
       const item: QueuedInjection = { content, onResult };
@@ -799,15 +844,19 @@ function createMessageInjector(): {
   };
 
   const notifySessionEnded = () => {
-    // Session ended - any remaining queued messages won't be delivered
-    for (const item of queue) {
-      item.onResult?.(false);
-    }
-    queue.length = 0;
+    // Session ended - any remaining queued messages won't be delivered.
+    // Drain and mark closed before notifying so re-entrant inject() calls see
+    // closed=true and a throwing onResult callback cannot skip later items or
+    // reject the detached outputStreamEnded chain.
+    const pending = queue.splice(0);
     closed = true;
     if (resolver) {
-      resolver(null);
+      const r = resolver;
       resolver = null;
+      r(null);
+    }
+    for (const item of pending) {
+      invokeUserCallback(logger, 'onResult', item.onResult, false);
     }
   };
 
@@ -819,7 +868,8 @@ function toAsyncIterablePrompt(
   outputStreamEnded: Promise<unknown>,
   sessionId?: string,
   contentParts?: SDKUserMessage['message']['content'],
-  onStreamStart?: (injector: MessageInjector) => void
+  onStreamStart?: (injector: MessageInjector) => void,
+  logger?: Logger
 ): AsyncIterable<SDKUserMessage> {
   const content = (
     contentParts && contentParts.length > 0
@@ -848,7 +898,7 @@ function toAsyncIterablePrompt(
   }
 
   // With injection support: create injector and yield messages as they arrive
-  const { injector, getNextItem, notifySessionEnded } = createMessageInjector();
+  const { injector, getNextItem, notifySessionEnded } = createMessageInjector(logger);
 
   return {
     async *[Symbol.asyncIterator]() {
@@ -891,7 +941,7 @@ function toAsyncIterablePrompt(
         yield sdkMsg;
 
         // Only report delivery AFTER successfully yielding
-        item.onResult?.(true);
+        invokeUserCallback(logger, 'onResult', item.onResult, true);
       }
     },
   };
@@ -2625,7 +2675,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
             outputStreamEnded,
             effectiveResume,
             streamingContentParts,
-            this.settings.onStreamStart
+            this.settings.onStreamStart,
+            this.logger
           )
         : messagesPrompt;
 
@@ -3474,7 +3525,8 @@ export class ClaudeCodeLanguageModel implements LanguageModelV3 {
                 outputStreamEnded,
                 effectiveResume,
                 streamingContentParts,
-                this.settings.onStreamStart
+                this.settings.onStreamStart,
+                this.logger
               )
             : messagesPrompt;
 
