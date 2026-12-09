@@ -410,6 +410,63 @@ describe('MessageInjector', () => {
       expect(deliveryResults).toContain(false);
     });
 
+    it('should keep notifying queued messages when an onResult callback throws at session end', async () => {
+      const results: Record<string, boolean> = {};
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+
+      const model = new ClaudeCodeLanguageModel({
+        id: 'sonnet',
+        settings: {
+          streamingInput: 'always',
+          onStreamStart: (injector) => {
+            // "first" is pulled and the consumer then stays suspended on it,
+            // so "second" and "third" are still queued when the session ends.
+            injector.inject('first');
+            injector.inject('second', () => {
+              throw new Error('user callback failed');
+            });
+            injector.inject('third', (delivered) => {
+              results.third = delivered;
+            });
+          },
+        },
+      });
+
+      vi.mocked(mockQuery).mockImplementation(({ prompt }: any) => {
+        void (async () => {
+          const iter = prompt[Symbol.asyncIterator]();
+          await iter.next(); // initial message
+          await iter.next(); // runs onStreamStart, yields "first", then stays suspended
+        })();
+
+        return {
+          async *[Symbol.asyncIterator]() {
+            await new Promise((r) => setTimeout(r, 20));
+            yield {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'test-session',
+              usage: { input_tokens: 10, output_tokens: 20 },
+            };
+          },
+        } as any;
+      });
+
+      try {
+        await model.doGenerate({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+        } as any);
+        await new Promise((r) => setTimeout(r, 100));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+
+      expect(results.third).toBe(false);
+      expect(unhandled).toEqual([]);
+    });
+
     it('should call onResult with false when inject is called after close', async () => {
       const deliveryResults: boolean[] = [];
 

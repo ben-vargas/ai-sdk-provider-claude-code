@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import typescript from '@typescript-eslint/eslint-plugin';
 import typescriptParser from '@typescript-eslint/parser';
 import globals from 'globals';
+import reliability from 'eslint-plugin-reliability';
 
 export default [
   // Base JavaScript recommended rules
@@ -39,6 +40,15 @@ export default [
       'no-console': ['warn', { allow: ['warn', 'error'] }],
       'prefer-const': 'error',
       'no-var': 'error',
+    },
+  },
+
+  // Detached promises must not reject unobserved (e.g. a throwing onResult callback)
+  {
+    files: ['src/claude-code-language-model.ts'],
+    plugins: { reliability },
+    rules: {
+      'reliability/no-unhandled-promise': 'error',
     },
   },
 

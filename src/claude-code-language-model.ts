@@ -977,11 +977,17 @@ function createMessageInjector(): {
 
   const notifySessionEnded = () => {
     // Session ended - any remaining queued messages won't be delivered
-    for (const item of queue) {
-      item.onResult?.(false);
-    }
-    queue.length = 0;
+    // Drain first and mark closed, then notify: a throwing user callback must
+    // not leave later messages un-notified or reject the detached `.then()`.
+    const pending = queue.splice(0);
     closed = true;
+    for (const item of pending) {
+      try {
+        item.onResult?.(false);
+      } catch {
+        // A failing onResult callback is the caller's bug; keep notifying the rest.
+      }
+    }
     if (resolver) {
       resolver(null);
       resolver = null;
@@ -1037,11 +1043,12 @@ function toAsyncIterablePrompt(
 
       // Race between output ending and new messages arriving
       let streamEnded = false;
-      void outputStreamEnded.then(() => {
+      const onOutputStreamEnded = () => {
         streamEnded = true;
         // Notify any pending injections that the session ended
         notifySessionEnded();
-      });
+      };
+      outputStreamEnded.then(onOutputStreamEnded, onOutputStreamEnded);
 
       // Keep yielding injected messages until stream ends or injector closes
       while (!streamEnded) {
