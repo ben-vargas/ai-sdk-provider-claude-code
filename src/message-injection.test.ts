@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { ClaudeCodeLanguageModel } from './claude-code-language-model.js';
 import { claudeCodeSettingsSchema } from './validation.js';
 import type { MessageInjector } from './types.js';
@@ -408,6 +408,278 @@ describe('MessageInjector', () => {
       await new Promise((r) => setTimeout(r, 150));
 
       expect(deliveryResults).toContain(false);
+    });
+
+    it('should keep notifying queued messages and log a warning when an onResult(false) callback throws at session end', async () => {
+      const notificationOrder: string[] = [];
+      let reentrantDeliveredImmediately: boolean | undefined;
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      onTestFinished(() => {
+        process.off('unhandledRejection', onUnhandled);
+      });
+
+      const logger = {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      };
+
+      let signalReadyToEnd!: () => void;
+      const readyToEnd = new Promise<void>((resolve) => {
+        signalReadyToEnd = resolve;
+      });
+      let promptError: unknown = null;
+
+      const model = new ClaudeCodeLanguageModel({
+        id: 'sonnet',
+        settings: {
+          streamingInput: 'always',
+          logger,
+          onStreamStart: (injector) => {
+            // "first" is pulled and the consumer stays suspended on it, so the
+            // remaining messages are still queued when the session ends.
+            injector.inject('first');
+            injector.inject('second', () => {
+              // Re-entrant inject during session-end cleanup must see closed=true
+              // immediately (synchronously notified before "fourth").
+              injector.inject('reentrant', (delivered) => {
+                reentrantDeliveredImmediately = delivered;
+                notificationOrder.push('reentrant');
+              });
+              expect(reentrantDeliveredImmediately).toBe(false);
+              throw new Error('user callback failed');
+            });
+            injector.inject('third', (async () => {
+              throw new Error('async callback failed');
+            }) as unknown as (delivered: boolean) => void);
+            injector.inject('fourth', (delivered) => {
+              expect(delivered).toBe(false);
+              notificationOrder.push('fourth');
+            });
+          },
+        },
+      });
+
+      vi.mocked(mockQuery).mockImplementation(({ prompt }: any) => {
+        void (async () => {
+          try {
+            const iter = prompt[Symbol.asyncIterator]();
+            await iter.next(); // initial message
+            await iter.next(); // runs onStreamStart, yields "first", then stays suspended
+          } catch (error) {
+            promptError = error;
+          } finally {
+            signalReadyToEnd();
+          }
+        })();
+
+        return {
+          async *[Symbol.asyncIterator]() {
+            await readyToEnd;
+            yield {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'test-session',
+              usage: { input_tokens: 10, output_tokens: 20 },
+            };
+          },
+        } as any;
+      });
+
+      await model.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      } as any);
+      // Flush microtasks/timers so session-end cleanup and async rejection handlers run
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(promptError).toBeNull();
+      expect(reentrantDeliveredImmediately).toBe(false);
+      expect(notificationOrder).toEqual(['reentrant', 'fourth']);
+      expect(unhandled).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: user callback failed'
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: async callback failed'
+      );
+    });
+
+    it('should continue yielding messages and log a warning when an onResult(true) callback throws after delivery', async () => {
+      const yieldedTexts: string[] = [];
+      const results: Record<string, boolean> = {};
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      onTestFinished(() => {
+        process.off('unhandledRejection', onUnhandled);
+      });
+
+      const logger = {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      };
+
+      let signalInputDone!: () => void;
+      const inputDone = new Promise<void>((resolve) => {
+        signalInputDone = resolve;
+      });
+      let promptError: unknown = null;
+
+      const model = new ClaudeCodeLanguageModel({
+        id: 'sonnet',
+        settings: {
+          streamingInput: 'always',
+          logger,
+          onStreamStart: (injector) => {
+            injector.inject('first', () => {
+              throw new Error('delivery callback failed');
+            });
+            injector.inject('second', (async () => {
+              throw new Error('async delivery callback failed');
+            }) as unknown as (delivered: boolean) => void);
+            injector.inject('third', (delivered) => {
+              results.third = delivered;
+            });
+            injector.close();
+          },
+        },
+      });
+
+      vi.mocked(mockQuery).mockImplementation(({ prompt }: any) => {
+        void (async () => {
+          try {
+            const iter = prompt[Symbol.asyncIterator]();
+            // Consume initial + all 3 injected messages (matching SDK streamInput)
+            for (let i = 0; i < 4; i++) {
+              const next = await iter.next();
+              if (next.done) break;
+              const content = next.value.message.content;
+              const text = Array.isArray(content)
+                ? content.map((part: any) => part.text ?? '').join('')
+                : String(content);
+              yieldedTexts.push(text);
+            }
+            // Pull once more so the third message's post-yield onResult(true) runs
+            const donePromise = iter.next();
+            signalInputDone();
+            await donePromise;
+          } catch (error) {
+            promptError = error;
+            signalInputDone();
+          }
+        })();
+
+        return {
+          async *[Symbol.asyncIterator]() {
+            await inputDone;
+            yield {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'test-session',
+              usage: { input_tokens: 10, output_tokens: 20 },
+            };
+          },
+        } as any;
+      });
+
+      await model.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      } as any);
+      // Flush microtasks/timers so the async rejection handler runs before assertions
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(promptError).toBeNull();
+      expect(yieldedTexts).toEqual(['Human: hello', 'first', 'second', 'third']);
+      expect(results.third).toBe(true);
+      expect(unhandled).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: delivery callback failed'
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: async delivery callback failed'
+      );
+    });
+
+    it('should isolate throwing or rejecting onResult(false) callbacks on late inject after close', async () => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      onTestFinished(() => {
+        process.off('unhandledRejection', onUnhandled);
+      });
+
+      const logger = {
+        debug: vi.fn(),
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      };
+
+      let promptError: unknown = null;
+      let lateInjectCompleted = false;
+
+      const model = new ClaudeCodeLanguageModel({
+        id: 'sonnet',
+        settings: {
+          streamingInput: 'always',
+          logger,
+          onStreamStart: (injector) => {
+            injector.close();
+            injector.inject('sync throw after close', () => {
+              throw new Error('late sync callback failed');
+            });
+            injector.inject('async reject after close', (async () => {
+              throw new Error('late async callback failed');
+            }) as unknown as (delivered: boolean) => void);
+            lateInjectCompleted = true;
+          },
+        },
+      });
+
+      vi.mocked(mockQuery).mockImplementation(({ prompt }: any) => {
+        void (async () => {
+          try {
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+            for await (const _ of prompt) {
+              // Iterate to trigger onStreamStart
+            }
+          } catch (error) {
+            promptError = error;
+          }
+        })();
+
+        return {
+          async *[Symbol.asyncIterator]() {
+            await new Promise((r) => setTimeout(r, 20));
+            yield {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'test-session',
+              usage: { input_tokens: 10, output_tokens: 20 },
+            };
+          },
+        } as any;
+      });
+
+      await model.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      } as any);
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(promptError).toBeNull();
+      expect(lateInjectCompleted).toBe(true);
+      expect(unhandled).toEqual([]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: late sync callback failed'
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[claude-code] onResult callback failed; ignoring error: late async callback failed'
+      );
     });
 
     it('should call onResult with false when inject is called after close', async () => {
