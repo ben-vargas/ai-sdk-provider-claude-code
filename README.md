@@ -23,13 +23,15 @@
 | 1.x.x            | v5             | `@anthropic-ai/claude-code`      | `v1-claude-code-sdk` | Legacy      | `v1`        |
 | 0.x.x            | v4             | `@anthropic-ai/claude-code`      | `ai-sdk-v4`          | Legacy      | `ai-sdk-v4` |
 
-**Claude Code CLI:** v4.6.0 bundles Claude Code CLI `2.1.337` (released 2026-12-04), through its exact `@anthropic-ai/claude-agent-sdk@0.3.337` pin. If you run your own binary via `pathToClaudeCodeExecutable`, check the minimum Claude Code version noted on individual settings.
+**Claude Code CLI:** The current `main` branch pins `@anthropic-ai/claude-agent-sdk@0.3.347`, which bundles Claude Code CLI `2.1.347`. Versions 4.6.0 and 4.6.1 bundle CLI `2.1.337`. If you run your own binary via `pathToClaudeCodeExecutable`, check the minimum Claude Code version noted on individual settings.
 
 Install commands for each line are listed under [Installation](#installation) below.
 
 ## Zod Compatibility
 
 **The 4.x line requires Zod `^4.1.8`.** Version 3.x remains available for AI SDK v6 under the `ai-sdk-v6` tag.
+
+For projects that typecheck dependency declarations, use a recent Zod 4 release. The Agent SDK references `ZodPreprocess`, which Zod 4.2.1 lacks. This repository checks declarations with Zod 4.6.7 and TypeScript 5.8.3.
 
 ```bash
 npm install ai-sdk-provider-claude-code ai zod@^4.1.8
@@ -139,11 +141,11 @@ This release ports the provider to AI SDK v7 / `LanguageModelV4`, adds first-cla
 
 Version 4.0.0 intentionally keeps optional provider surfaces absent unless the Claude Agent SDK has a durable provider-reference mapping:
 
-- `ProviderV4.files()` is not implemented yet. The AI SDK interface uploads `{ type: 'data' }` or `{ type: 'text' }` bytes and returns a reusable provider reference, but Claude Agent SDK `0.3.337` exposes no direct upload/reuse API for that contract. This provider forwards inline **image** file parts in prompts; non-image inline files (for example PDFs) emit an unsupported-file call warning and are not forwarded. It does not upload files into durable provider references.
+- `ProviderV4.files()` is not implemented yet. The AI SDK interface uploads `{ type: 'data' }` or `{ type: 'text' }` bytes and returns a reusable provider reference, but Claude Agent SDK `0.3.347` exposes no direct upload/reuse API for that contract. This provider forwards inline **image** file parts in prompts; non-image inline files (for example PDFs) emit an unsupported-file call warning and are not forwarded. It does not upload files into durable provider references.
 - Canonical V4 tool-result file parts are replayed into conversation history as text markers like `[File <name>: <mediaType>]`; raw file bytes are not re-sent on replay. Richer tool-result file replay, such as re-sending actual image/file bytes for tool-result file parts, is deferred.
 - `ProviderV4.skills()` is not implemented yet. Claude Code skills are loaded from configured user/project/local skill directories with the existing `skills` setting below; there is no Agent SDK API that uploads a skill bundle and returns an AI SDK provider reference.
 - Workflow serialization is deferred. `@ai-sdk/provider-utils@5.0.27` exposes `WORKFLOW_SERIALIZE`, `WORKFLOW_DESERIALIZE`, and `serializeModelOptions()` for provider model classes in the AI SDK v7 stack, but this provider has not added a serialization contract for provider instances or settings. Callback/function settings such as `canUseTool`, hooks, `logger`, `spawnClaudeCodeProcess`, and `SessionStore` methods are not JSON-serializable and must be recreated by the application.
-- V4 `custom` and `reasoning-file` parts are not emitted as provider output yet. Claude Agent SDK `0.3.337` has no durable reasoning-file artifact output that maps to AI SDK `reasoning-file`; assistant-history `custom` and `reasoning-file` parts have no Claude Code replay representation and are skipped (unknown unsupported content variants still warn).
+- V4 `custom` and `reasoning-file` parts are not emitted as provider output yet. Claude Agent SDK `0.3.347` has no durable reasoning-file artifact output that maps to AI SDK `reasoning-file`; assistant-history `custom` and `reasoning-file` parts have no Claude Code replay representation and are skipped (unknown unsupported content variants still warn).
 
 ### Version 3.0.0 (AI SDK v6 Stable)
 
@@ -352,6 +354,7 @@ This provider exposes Agent SDK options directly. Key options include:
 | `promptSuggestions`               | Enable prompt suggestions (`boolean`)                                                                                                                                                                                                                                                                                                                                   |
 | `skills`                          | Enable skills for the session: `'all'` or an array of skill names (v3.5.0+)                                                                                                                                                                                                                                                                                             |
 | `settings`                        | Inline `Settings` object or path to a settings JSON file (v3.5.0+)                                                                                                                                                                                                                                                                                                      |
+| `settingsDelivery`                | How inline `settings` and `sandbox` reach Claude Code. `'argv'` (current SDK default) uses the command line. `'initialize'` uses stdin and requires Claude Code 2.1.327+. See **Settings delivery** below.                                                                                                                                                              |
 | `managedSettings`                 | Restrictive policy-tier settings enforced on the subprocess (v3.5.0+)                                                                                                                                                                                                                                                                                                   |
 | `toolAliases`                     | Map built-in tool names to replacement tools, e.g. `{ Bash: 'mcp__workspace__bash' }` (v3.5.0+)                                                                                                                                                                                                                                                                         |
 | `toolConfig`                      | Per-tool configuration for built-in tools, e.g. `{ askUserQuestion: { previewFormat: 'html' } }` (v3.5.0+)                                                                                                                                                                                                                                                              |
@@ -361,6 +364,7 @@ This provider exposes Agent SDK options directly. Key options include:
 | `agentProgressSummaries`          | Periodic AI-generated progress summaries for running subagents (v3.5.0+)                                                                                                                                                                                                                                                                                                |
 | `includeHookEvents`               | Include hook lifecycle events in the output stream (v3.5.0+)                                                                                                                                                                                                                                                                                                            |
 | `permissionPrompts`               | Who answers permission prompts (v4.3.0+): `'host'` (default) uses `canUseTool` or `permissionPromptToolName`; `'none'` denies requests that would prompt and never calls `canUseTool`. Permission mode, rules and hooks still apply.                                                                                                                                    |
+| `askWhenAutoModeCannotCheck`      | Opt in to asking a person via `canUseTool` when the session cannot run the auto-mode safety check. Defaults to off.                                                                                                                                                                                                                                                     |
 | `pluginDelivery`                  | How plugin paths reach Claude Code (v4.3.0+): `'argv'` (default) uses flags; `'initialize'` sends them over stdin to avoid command-line length limits. Requires Claude Code 2.1.261+; the bundled binary qualifies.                                                                                                                                                     |
 | `mcpServersDelivery`              | How stdio, SSE and HTTP `mcpServers` reach Claude Code (v4.5.0+): `'initialize'` (default since SDK 0.3.333) sends them over stdin (requires Claude Code 2.1.326+; bundled qualifies); `'argv'` puts them, with `env` and `headers`, on the command line. See **MCP server delivery** below                                                                             |
 | `projectConfigRoot`               | Trusted checkout that `cwd` is a worktree of (v4.3.2+). Project settings, `.mcp.json`, the `.claude` config trees and `CLAUDE_PROJECT_DIR` resolve from here instead of `cwd`, so the branch checked out in `cwd` cannot change what the session runs. Absolute path; requires Claude Code 2.1.275+ (the bundled binary qualifies)                                      |
@@ -431,6 +435,8 @@ const model = claudeCode('sonnet', {
 ### Permission decisions (`canUseTool`, `permissionMode`, and AI SDK `toolApproval`)
 
 For hosts without an approval UI, set `permissionPrompts: 'none'`. Permission mode, rules and hooks still decide whether a tool can run; requests that would otherwise prompt are denied immediately, and `canUseTool` is never called. Omit this option (or use `'host'`) to route prompts to `canUseTool` or `permissionPromptToolName`. The SDK still rejects combining those two handlers, including when prompts are disabled.
+
+Enable `askWhenAutoModeCannotCheck: true` only when **a person answers** `canUseTool`. When auto mode cannot run its safety check in a session, the callback receives `options.autoModeUnchecked: true`. Ask for a decision on that call alone. Automatically approving it would let the tool run unchecked. The default is to refuse the call. Deny rules, timeouts and failed checks still block it. The provider warns if you opt in without a callback or with `permissionPrompts: 'none'`.
 
 SDK 0.3.x enriched the Claude Agent SDK `canUseTool` callback (no provider change needed — these arrive on the existing `options` argument):
 
@@ -520,11 +526,11 @@ const model = claudeCode('sonnet', {
 
 `agent` and `onElicitation` are first-class `ClaudeCodeSettings` fields on the 4.x line. Older 3.x docs described them as `sdkOptions` escape hatches; use the direct settings names in new code.
 
-**Alternate SDK entry points** — the Agent SDK also ships `/browser` (WebSocket browser transport), `/bridge` (remote-control session transport), and `/assistant` (worker/daemon harness) entry points. These are alpha surfaces with their own versioning cadence and are aimed at embedding hosts rather than AI SDK consumers, so this provider does not re-export them. Import them directly from `@anthropic-ai/claude-agent-sdk/<entry>` if you need them, with the usual alpha-stability caveats.
+**Alternate SDK entry points** — the Agent SDK also ships `/browser` (WebSocket browser transport), `/bridge` (remote-control session transport), and `/testing` (session store conformance tests). Import these directly from `@anthropic-ai/claude-agent-sdk/<entry>` if you need them.
 
 ## Claude Agent SDK 0.3.x Notes
 
-This provider depends on `@anthropic-ai/claude-agent-sdk@0.3.337` (exact pin), which bundles Claude Code CLI `2.1.337`. The pin is exact rather than a caret because upstream releases have shipped broken `sdk.d.ts` declarations before (0.3.198–0.3.202 collapsed `SDKMessage` to `any`, fixed in 0.3.203); the weekly canary gates each pin move. The 0.3.x line introduces a few changes worth knowing about:
+This provider depends on `@anthropic-ai/claude-agent-sdk@0.3.347` (exact pin), which bundles Claude Code CLI `2.1.347`. The pin is exact rather than a caret because upstream releases have shipped broken `sdk.d.ts` declarations before (0.3.198–0.3.202 collapsed `SDKMessage` to `any`, fixed in 0.3.203); the weekly canary gates each pin move. The 0.3.x line introduces a few changes worth knowing about:
 
 ### New peer dependencies
 
@@ -548,6 +554,12 @@ When `cwd` is a git worktree of a trusted checkout, set `projectConfigRoot` (v4.
 ### Permission mode default (`permissionMode`)
 
 Since SDK 0.3.286 the Agent SDK no longer sends `--permission-mode default` when `permissionMode` is omitted. Claude Code then picks the starting mode itself: a `permissions.defaultMode` from the settings the session loads, else `'auto'` where that is its default. In `'auto'` mode a model classifier approves or denies each tool call and consults `canUseTool` only when it cannot decide. This provider keeps its documented default by passing `permissionMode: 'default'` explicitly when you don't set it (v4.5.0+), so tool calls that need approval still go through `canUseTool`. Set `permissionMode` (or `sdkOptions.permissionMode`) to choose another mode, such as `'auto'`. A `permissions.defaultMode` from settings does not apply while the provider passes a mode, as before SDK 0.3.286; set that mode in `permissionMode` instead.
+
+### Settings delivery (`settingsDelivery`)
+
+Set `settingsDelivery: 'initialize'` to send inline `settings` (an object or JSON string) and `sandbox` over stdin. This keeps values such as `settings.env` off the command line of the CLI the SDK starts. Claude Code must confirm the settings before the first prompt. Use Claude Code 2.1.327+ (the bundled CLI qualifies). A file path and launches with `--sdk-url` still use `--settings`.
+
+Use `'argv'` with older CLIs, cloud sessions, `--bg`, `--worktree --tmux`, or a separate `--settings` argument. Other users on the machine may be able to read inline values on the command line. SDK 0.3.347 defaults to `'argv'` and plans to switch to `'initialize'`. With a custom executable or spawner, omitting the option for inline settings or sandbox emits a deprecation warning once per process unless you use `--sdk-url`. The provider forwards the option only when set. Defined `sdkOptions` values take precedence for both `settingsDelivery` and `askWhenAutoModeCannotCheck`.
 
 ### MCP server delivery (`mcpServersDelivery`)
 

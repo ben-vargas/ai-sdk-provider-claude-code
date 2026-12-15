@@ -109,6 +109,7 @@ export const claudeCodeSettingsSchema = z
       .optional(),
     permissionPromptToolName: z.string().optional(),
     permissionPrompts: z.enum(['host', 'none']).optional(),
+    askWhenAutoModeCannotCheck: z.boolean().optional(),
     pluginDelivery: z.enum(['argv', 'initialize']).optional(),
     continue: z.boolean().optional(),
     resume: z.string().optional(),
@@ -164,6 +165,7 @@ export const claudeCodeSettingsSchema = z
         z.record(z.string(), z.any()), // inline Settings object
       ])
       .optional(),
+    settingsDelivery: z.enum(['argv', 'initialize']).optional(),
     managedSettings: z.record(z.string(), z.any()).optional(),
     toolAliases: z.record(z.string(), z.string()).optional(),
     toolConfig: z
@@ -593,6 +595,15 @@ export function validateSettings(settings: unknown): {
         'supportedDialogKinds is set without onUserDialog. The SDK requires the onUserDialog callback to render declared dialog kinds and throws when a non-empty list is passed without it; provide onUserDialog or remove supportedDialogKinds.'
       );
       return { valid: false, warnings, errors };
+    }
+
+    if (
+      effective('askWhenAutoModeCannotCheck') === true &&
+      (typeof effective('canUseTool') !== 'function' || effective('permissionPrompts') === 'none')
+    ) {
+      warnings.push(
+        'askWhenAutoModeCannotCheck needs a person to answer via canUseTool with permission prompts enabled. Leave it off for unattended sessions.'
+      );
     }
 
     if (validSettings.allowSlashCommands === true && effective('verbatimPrompts') === true) {

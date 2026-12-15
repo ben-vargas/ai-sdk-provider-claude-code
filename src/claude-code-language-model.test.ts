@@ -1116,6 +1116,8 @@ describe('ClaudeCodeLanguageModel', () => {
         name: string;
         settings: ClaudeCodeSettings;
         permissionPrompts?: 'host' | 'none';
+        askWhenAutoModeCannotCheck?: boolean;
+        settingsDelivery?: 'argv' | 'initialize';
         pluginDelivery?: 'argv' | 'initialize';
         mcpServersDelivery?: 'argv' | 'initialize';
       }> = [
@@ -1124,12 +1126,22 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'explicit defaults',
           settings: {
             permissionPrompts: 'host',
+            askWhenAutoModeCannotCheck: false,
+            settingsDelivery: 'argv',
             pluginDelivery: 'argv',
             mcpServersDelivery: 'argv',
           },
           permissionPrompts: 'host',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'argv',
           pluginDelivery: 'argv',
           mcpServersDelivery: 'argv',
+        },
+        {
+          name: 'human approval and stdin settings',
+          settings: { askWhenAutoModeCannotCheck: true, settingsDelivery: 'initialize' },
+          askWhenAutoModeCannotCheck: true,
+          settingsDelivery: 'initialize',
         },
         {
           name: 'headless prompts and stdin plugins',
@@ -1147,15 +1159,21 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'SDK overrides',
           settings: {
             permissionPrompts: 'host',
+            askWhenAutoModeCannotCheck: true,
+            settingsDelivery: 'initialize',
             pluginDelivery: 'argv',
             mcpServersDelivery: 'initialize',
             sdkOptions: {
               permissionPrompts: 'none',
+              askWhenAutoModeCannotCheck: false,
+              settingsDelivery: 'argv',
               pluginDelivery: 'initialize',
               mcpServersDelivery: 'argv',
             },
           },
           permissionPrompts: 'none',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'argv',
           pluginDelivery: 'initialize',
           mcpServersDelivery: 'argv',
         },
@@ -1163,15 +1181,21 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'undefined SDK overrides preserve settings',
           settings: {
             permissionPrompts: 'none',
+            askWhenAutoModeCannotCheck: false,
+            settingsDelivery: 'initialize',
             pluginDelivery: 'initialize',
             mcpServersDelivery: 'initialize',
             sdkOptions: {
               permissionPrompts: undefined,
+              askWhenAutoModeCannotCheck: undefined,
+              settingsDelivery: undefined,
               pluginDelivery: undefined,
               mcpServersDelivery: undefined,
             },
           },
           permissionPrompts: 'none',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'initialize',
           pluginDelivery: 'initialize',
           mcpServersDelivery: 'initialize',
         },
@@ -1209,7 +1233,13 @@ describe('ClaudeCodeLanguageModel', () => {
           }
         }
         const call = vi.mocked(mockQuery).mock.calls[0]?.[0];
-        for (const key of ['permissionPrompts', 'pluginDelivery', 'mcpServersDelivery'] as const) {
+        for (const key of [
+          'permissionPrompts',
+          'askWhenAutoModeCannotCheck',
+          'settingsDelivery',
+          'pluginDelivery',
+          'mcpServersDelivery',
+        ] as const) {
           if (testCase[key] === undefined) expect(call?.options).not.toHaveProperty(key);
           else expect(call?.options?.[key]).toBe(testCase[key]);
         }
@@ -1533,7 +1563,8 @@ describe('ClaudeCodeLanguageModel', () => {
     describe.each(['doGenerate', 'doStream'] as const)(
       'auto_mode_unchecked error handling (%s)',
       (method) => {
-        it('does not misclassify unchecked auto-mode denials as authentication errors when assistant prose mentions authentication', async () => {
+        const reasons = ['no_verdict', 'no_check_in_session', 'nobody_to_ask'];
+        it.each(reasons)('keeps %s distinct from authentication errors', async (reason) => {
           vi.mocked(mockQuery).mockClear();
           vi.mocked(mockQuery).mockReturnValue({
             async *[Symbol.asyncIterator]() {
@@ -1549,7 +1580,7 @@ describe('ClaudeCodeLanguageModel', () => {
                     tool_name: 'Bash',
                     tool_use_id: 'toolu_unchecked_1',
                     tool_input: { command: 'git status' },
-                    auto_mode_unchecked: 'no_verdict',
+                    auto_mode_unchecked: reason,
                   },
                 ],
               };
@@ -1558,7 +1589,7 @@ describe('ClaudeCodeLanguageModel', () => {
 
           const model = new ClaudeCodeLanguageModel({
             id: 'sonnet',
-            settings: { permissionMode: 'auto' },
+            settings: { permissionMode: reason === 'nobody_to_ask' ? 'default' : 'auto' },
           });
           const options: LanguageModelV4CallOptions = {
             prompt: [{ role: 'user', content: [{ type: 'text', text: 'check repo' }] }],
@@ -1588,7 +1619,7 @@ describe('ClaudeCodeLanguageModel', () => {
           expect(isTimeoutError(caught)).toBe(false);
           expect((caught as APICallError).isRetryable).toBe(false);
           expect((caught as Error).message).toContain('unchecked auto-mode permission denial');
-          expect((caught as Error).message).toContain('no_verdict');
+          expect((caught as Error).message).toContain(reason);
         });
       }
     );

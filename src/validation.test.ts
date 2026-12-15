@@ -214,6 +214,7 @@ describe('claudeCodeSettingsSchema', () => {
 
   it.each([
     ['permissionPrompts', ['host', 'none']],
+    ['settingsDelivery', ['argv', 'initialize']],
     ['pluginDelivery', ['argv', 'initialize']],
     ['mcpServersDelivery', ['argv', 'initialize']],
   ])('validates %s without materializing an unset default', (key, values) => {
@@ -251,12 +252,14 @@ describe('claudeCodeSettingsSchema', () => {
       'agentProgressSummaries',
       'includeHookEvents',
       'perTaskStopAffordance',
+      'askWhenAutoModeCannotCheck',
       'allowSlashCommands',
       'verbatimPrompts',
     ]) {
       expect(claudeCodeSettingsSchema.safeParse({ [key]: true }).success).toBe(true);
       expect(claudeCodeSettingsSchema.safeParse({ [key]: false }).success).toBe(true);
       expect(claudeCodeSettingsSchema.safeParse({ [key]: 'yes' }).success).toBe(false);
+      expect(claudeCodeSettingsSchema.parse({})).not.toHaveProperty(key);
     }
   });
 
@@ -685,6 +688,36 @@ describe('validateSettings', () => {
     const result3 = validateSettings(invalidHTTPMissingUrl);
     expect(result3.valid).toBe(false);
     expect(result3.errors[0]).toContain('mcpServers');
+  });
+
+  it('warns only when the effective auto-mode fallback cannot reach canUseTool', () => {
+    const canUseTool = async () => ({ behavior: 'deny', message: 'Denied' });
+    const enabled = { askWhenAutoModeCannotCheck: true };
+    for (const settings of [
+      enabled,
+      { canUseTool, sdkOptions: { ...enabled, permissionPrompts: 'none' } },
+      {
+        ...enabled,
+        canUseTool,
+        permissionPrompts: 'none',
+        sdkOptions: { permissionPrompts: undefined },
+      },
+    ]) {
+      const result = validateSettings(settings);
+      expect(result.valid).toBe(true);
+      expect(result.warnings).toEqual([expect.stringContaining('askWhenAutoModeCannotCheck')]);
+    }
+    for (const settings of [
+      { ...enabled, sdkOptions: { askWhenAutoModeCannotCheck: false } },
+      {
+        ...enabled,
+        permissionPrompts: 'none',
+        sdkOptions: { canUseTool, permissionPrompts: 'host' },
+      },
+      { canUseTool, sdkOptions: enabled },
+    ]) {
+      expect(validateSettings(settings)).toEqual({ valid: true, warnings: [], errors: [] });
+    }
   });
 
   it('should validate hooks and canUseTool settings', () => {

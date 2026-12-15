@@ -2081,6 +2081,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     if (this.settings.permissionPrompts !== undefined) {
       opts.permissionPrompts = this.settings.permissionPrompts;
     }
+    if (this.settings.askWhenAutoModeCannotCheck !== undefined) {
+      opts.askWhenAutoModeCannotCheck = this.settings.askWhenAutoModeCannotCheck;
+    }
     if (this.settings.pluginDelivery !== undefined) {
       opts.pluginDelivery = this.settings.pluginDelivery;
     }
@@ -2139,6 +2142,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     }
     if (this.settings.settings !== undefined) {
       opts.settings = this.settings.settings;
+    }
+    if (this.settings.settingsDelivery !== undefined) {
+      opts.settingsDelivery = this.settings.settingsDelivery;
     }
     if (this.settings.managedSettings !== undefined) {
       opts.managedSettings = this.settings.managedSettings;

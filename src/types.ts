@@ -359,6 +359,15 @@ export interface ClaudeCodeSettings {
   permissionPrompts?: Options['permissionPrompts'];
 
   /**
+   * When auto mode's safety check is unavailable for the session, ask
+   * `canUseTool` with `autoModeUnchecked: true` for a one-time decision.
+   * Enable only if a person answers. An automatic allow would run the call
+   * unchecked. Deny rules, check failures and timeouts still block the call.
+   * @default false
+   */
+  askWhenAutoModeCannotCheck?: Options['askWhenAutoModeCannotCheck'];
+
+  /**
    * Continue the most recent conversation
    */
   continue?: boolean;
@@ -495,6 +504,15 @@ export interface ClaudeCodeSettings {
    * the combination at validation time.
    */
   settings?: string | Settings;
+
+  /**
+   * How the SDK sends inline `settings` and `sandbox` to Claude Code.
+   * 'argv' exposes the values (including settings.env) on the command line.
+   * 'initialize' sends them over stdin and requires Claude Code 2.1.327+.
+   * File paths and launches with --sdk-url still use --settings.
+   * @default 'argv' (SDK 0.3.347 deprecates leaving this unset)
+   */
+  settingsDelivery?: Options['settingsDelivery'];
 
   /**
    * Policy-tier settings supplied by the spawning parent process.

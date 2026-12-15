@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`askWhenAutoModeCannotCheck` and `settingsDelivery`** ([#234](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/234)) - Both settings are optional. Defined `sdkOptions` values override them. Enable the first only when a person answers `canUseTool` for each unchecked call. The provider warns if prompts are disabled or the callback is missing. Set `settingsDelivery: 'initialize'` to send inline settings and sandbox configuration over stdin with Claude Code 2.1.327+. The SDK currently uses `'argv'` when omitted, which exposes inline values on the command line. Custom CLI launches with inline settings or sandbox can now emit a deprecation warning when this option is omitted.
+
+### Changed
+
+- **Claude Agent SDK pinned at `0.3.347`** ([#234](https://github.com/ben-vargas/ai-sdk-provider-claude-code/issues/234)) - Updates the bundled CLI from 2.1.337 to 2.1.347. The canary now accounts for all 72 SDK options. TypeScript 5.8.3 and Zod 4.6.7 enable full dependency declaration checking in development. The runtime Zod peer range is unchanged.
+- **Upstream compatibility** - The [SDK changelog](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/CHANGELOG.md) details tighter Bash permissions, including `mv` in `acceptEdits` mode, and stricter merging of inline sandbox restrictions. Custom spawners must end every output message with a newline. For Windows hosts using the alpha `resolveSettings` API, `readRegistryPolicy` replaces `registryPolicyFingerprint` and the `registryPolicyDifferedFromFingerprint` diagnostic is gone.
+
 ## [4.6.1] - 2026-12-08
 
 ### Fixed
