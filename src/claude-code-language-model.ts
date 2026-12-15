@@ -1924,6 +1924,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
   private generateAllWarnings(
     options: LanguageModelV4CallOptions,
     prompt: string,
+    queryOptions: Options,
     sdkOptions?: Partial<Options>
   ): SharedV4Warning[] {
     const warnings: SharedV4Warning[] = [];
@@ -1994,6 +1995,19 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         message: warning,
       });
     });
+
+    // The model may supply a callback missing from provider defaults.
+    // Only warn after both settings layers and SDK overrides are merged.
+    if (
+      queryOptions.askWhenAutoModeCannotCheck === true &&
+      (typeof queryOptions.canUseTool !== 'function' || queryOptions.permissionPrompts === 'none')
+    ) {
+      warnings.push({
+        type: 'other',
+        message:
+          'askWhenAutoModeCannotCheck needs a person to answer via canUseTool with permission prompts enabled. Leave it off for unattended sessions.',
+      });
+    }
 
     // Warn if JSON response format is requested without a schema
     // Claude Code only supports structured outputs with schemas (like Anthropic's API)
@@ -2081,6 +2095,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     if (this.settings.permissionPrompts !== undefined) {
       opts.permissionPrompts = this.settings.permissionPrompts;
     }
+    if (this.settings.askWhenAutoModeCannotCheck !== undefined) {
+      opts.askWhenAutoModeCannotCheck = this.settings.askWhenAutoModeCannotCheck;
+    }
     if (this.settings.pluginDelivery !== undefined) {
       opts.pluginDelivery = this.settings.pluginDelivery;
     }
@@ -2139,6 +2156,9 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     }
     if (this.settings.settings !== undefined) {
       opts.settings = this.settings.settings;
+    }
+    if (this.settings.settingsDelivery !== undefined) {
+      opts.settingsDelivery = this.settings.settingsDelivery;
     }
     if (this.settings.managedSettings !== undefined) {
       opts.managedSettings = this.settings.managedSettings;
@@ -2462,7 +2482,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
       });
     }
 
-    // SDK 0.3.337: a turn with unchecked auto-mode permission denials sets
+    // SDK 0.3.337+: a turn with auto_mode_unchecked permission denials sets
     // `is_error: true` while `result` carries the assistant's final prose.
     // Short-circuit before auth/timeout substring heuristics so prose
     // mentioning "authentication" or "timeout" cannot misclassify the error.
@@ -2475,7 +2495,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         message: appendStderrTail(
           isErrorWithMessage(error) && error.message
             ? error.message
-            : 'Claude Code CLI ended the turn with unchecked auto-mode permission denials.'
+            : 'Claude Code CLI ended the turn with unchecked permission denials.'
         ),
         code: errorCode || undefined,
         errorKind,
@@ -2927,17 +2947,18 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
           )
         : [];
     if (uncheckedDenials.length > 0) {
-      const reasons = [...new Set(uncheckedDenials.map((d) => d.auto_mode_unchecked))].join(', ');
-      return Object.assign(
-        new Error(
-          `Claude Code CLI ended the turn with ${uncheckedDenials.length} unchecked auto-mode permission denial(s) (${reasons}).`
-        ),
-        {
-          exitCode: 1,
-          errorKind: lastAssistantErrorKind,
-          autoModeUnchecked: true,
-        }
-      );
+      const reasons = new Set(uncheckedDenials.map((d) => d.auto_mode_unchecked));
+      const summary = [...reasons].join(', ');
+      // 'nobody_to_ask' is reported outside auto mode. A turn can include
+      // several reasons, so avoid attributing every denial to that mode.
+      const denialMessage = reasons.has('nobody_to_ask')
+        ? `Claude Code CLI ended the turn with ${uncheckedDenials.length} permission denial(s) (${summary}). Claude Code could not request a required approval.`
+        : `Claude Code CLI ended the turn with ${uncheckedDenials.length} unchecked auto-mode permission denial(s) (${summary}).`;
+      return Object.assign(new Error(denialMessage), {
+        exitCode: 1,
+        errorKind: lastAssistantErrorKind,
+        autoModeUnchecked: true,
+      });
     }
 
     const resultText =
@@ -3247,6 +3268,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     const warnings: SharedV4Warning[] = this.generateAllWarnings(
       options,
       messagesPrompt,
+      queryOptions,
       sdkOptions
     );
 
@@ -3853,6 +3875,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     const warnings: SharedV4Warning[] = this.generateAllWarnings(
       options,
       messagesPrompt,
+      queryOptions,
       sdkOptions
     );
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ClaudeCodeLanguageModel } from './claude-code-language-model.js';
+import { createClaudeCode } from './claude-code-provider.js';
 import {
   getErrorMetadata,
   isAccountStateError,
@@ -18,8 +19,10 @@ import type {
 import {
   APICallError,
   LoadAPIKeyError,
+  type LanguageModelV4,
   type LanguageModelV4CallOptions,
   type LanguageModelV4StreamPart,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 
 type ExtendedStreamPart = LanguageModelV4StreamPart;
@@ -1116,6 +1119,10 @@ describe('ClaudeCodeLanguageModel', () => {
         name: string;
         settings: ClaudeCodeSettings;
         permissionPrompts?: 'host' | 'none';
+        askWhenAutoModeCannotCheck?: boolean;
+        omitModelCallback?: boolean;
+        expectFallbackWarning?: boolean;
+        settingsDelivery?: 'argv' | 'initialize';
         pluginDelivery?: 'argv' | 'initialize';
         mcpServersDelivery?: 'argv' | 'initialize';
       }> = [
@@ -1124,12 +1131,73 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'explicit defaults',
           settings: {
             permissionPrompts: 'host',
+            askWhenAutoModeCannotCheck: false,
+            settingsDelivery: 'argv',
             pluginDelivery: 'argv',
             mcpServersDelivery: 'argv',
           },
           permissionPrompts: 'host',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'argv',
           pluginDelivery: 'argv',
           mcpServersDelivery: 'argv',
+        },
+        {
+          name: 'human approval and stdin settings',
+          settings: { askWhenAutoModeCannotCheck: true, settingsDelivery: 'initialize' },
+          askWhenAutoModeCannotCheck: true,
+          settingsDelivery: 'initialize',
+        },
+        {
+          name: 'fallback without a handler',
+          settings: { askWhenAutoModeCannotCheck: true },
+          askWhenAutoModeCannotCheck: true,
+          omitModelCallback: true,
+          expectFallbackWarning: true,
+        },
+        {
+          name: 'fallback disabled by SDK override without a handler',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            sdkOptions: { askWhenAutoModeCannotCheck: false },
+          },
+          askWhenAutoModeCannotCheck: false,
+          omitModelCallback: true,
+        },
+        {
+          name: 'fallback with handler and host prompts supplied by SDK overrides',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            permissionPrompts: 'none',
+            sdkOptions: {
+              canUseTool: async () => ({ behavior: 'deny', message: 'Denied' }),
+              permissionPrompts: 'host',
+            },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'host',
+          omitModelCallback: true,
+        },
+        {
+          name: 'fallback with disabled prompts preserved by an undefined override',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            permissionPrompts: 'none',
+            sdkOptions: { permissionPrompts: undefined },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'none',
+          expectFallbackWarning: true,
+        },
+        {
+          name: 'fallback with prompts disabled by SDK override',
+          settings: {
+            permissionPrompts: 'host',
+            sdkOptions: { askWhenAutoModeCannotCheck: true, permissionPrompts: 'none' },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'none',
+          expectFallbackWarning: true,
         },
         {
           name: 'headless prompts and stdin plugins',
@@ -1147,15 +1215,21 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'SDK overrides',
           settings: {
             permissionPrompts: 'host',
+            askWhenAutoModeCannotCheck: true,
+            settingsDelivery: 'initialize',
             pluginDelivery: 'argv',
             mcpServersDelivery: 'initialize',
             sdkOptions: {
               permissionPrompts: 'none',
+              askWhenAutoModeCannotCheck: false,
+              settingsDelivery: 'argv',
               pluginDelivery: 'initialize',
               mcpServersDelivery: 'argv',
             },
           },
           permissionPrompts: 'none',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'argv',
           pluginDelivery: 'initialize',
           mcpServersDelivery: 'argv',
         },
@@ -1163,27 +1237,37 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'undefined SDK overrides preserve settings',
           settings: {
             permissionPrompts: 'none',
+            askWhenAutoModeCannotCheck: false,
+            settingsDelivery: 'initialize',
             pluginDelivery: 'initialize',
             mcpServersDelivery: 'initialize',
             sdkOptions: {
               permissionPrompts: undefined,
+              askWhenAutoModeCannotCheck: undefined,
+              settingsDelivery: undefined,
               pluginDelivery: undefined,
               mcpServersDelivery: undefined,
             },
           },
           permissionPrompts: 'none',
+          askWhenAutoModeCannotCheck: false,
+          settingsDelivery: 'initialize',
           pluginDelivery: 'initialize',
           mcpServersDelivery: 'initialize',
         },
       ];
 
       it.each(cases)('preserves $name at the SDK boundary', async (testCase) => {
-        const canUseTool = vi.fn(async () => ({ behavior: 'deny' as const, message: 'Denied' }));
+        const canUseTool = testCase.omitModelCallback
+          ? undefined
+          : vi.fn(async () => ({ behavior: 'deny' as const, message: 'Denied' }));
         const plugins = [{ type: 'local' as const, path: '/tmp/test-plugin' }];
-        const model = new ClaudeCodeLanguageModel({
-          id: 'sonnet',
-          settings: { ...testCase.settings, plugins, canUseTool },
+        const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        const provider = createClaudeCode({
+          defaultSettings: { ...testCase.settings, plugins, logger },
         });
+        const model = provider('sonnet', { canUseTool });
+        expect(logger.warn).not.toHaveBeenCalled();
         vi.mocked(mockQuery).mockReturnValue({
           async *[Symbol.asyncIterator]() {
             yield {
@@ -1197,8 +1281,9 @@ describe('ClaudeCodeLanguageModel', () => {
         const options: LanguageModelV4CallOptions = {
           prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
         };
+        let warnings: SharedV4Warning[] = [];
         if (method === 'doGenerate') {
-          await model.doGenerate(options);
+          warnings = (await model.doGenerate(options)).warnings;
         } else {
           const { stream } = await model.doStream(options);
           const reader = stream.getReader();
@@ -1206,17 +1291,30 @@ describe('ClaudeCodeLanguageModel', () => {
             const { done, value } = await reader.read();
             if (done) break;
             expect(value.type).not.toBe('error');
+            if (value.type === 'stream-start') warnings = value.warnings;
           }
         }
+        expect(
+          warnings.filter(
+            (w) => w.type === 'other' && w.message.includes('askWhenAutoModeCannotCheck')
+          )
+        ).toHaveLength(testCase.expectFallbackWarning ? 1 : 0);
         const call = vi.mocked(mockQuery).mock.calls[0]?.[0];
-        for (const key of ['permissionPrompts', 'pluginDelivery', 'mcpServersDelivery'] as const) {
+        for (const key of [
+          'permissionPrompts',
+          'askWhenAutoModeCannotCheck',
+          'settingsDelivery',
+          'pluginDelivery',
+          'mcpServersDelivery',
+        ] as const) {
           if (testCase[key] === undefined) expect(call?.options).not.toHaveProperty(key);
           else expect(call?.options?.[key]).toBe(testCase[key]);
         }
         // The SDK owns prompt suppression; keep the callback and streaming
         // input contract intact even when permissionPrompts is 'none'.
-        expect(call?.options?.canUseTool).toBe(canUseTool);
-        expect(typeof call?.prompt).not.toBe('string');
+        const expectedCallback = testCase.settings.sdkOptions?.canUseTool ?? canUseTool;
+        expect(call?.options?.canUseTool).toBe(expectedCallback);
+        expect(typeof call?.prompt === 'string').toBe(expectedCallback === undefined);
         expect(call?.options?.plugins).toEqual(plugins);
       });
     });
@@ -1343,7 +1441,7 @@ describe('ClaudeCodeLanguageModel', () => {
         },
       });
 
-      async function run(model: ClaudeCodeLanguageModel) {
+      async function run(model: LanguageModelV4) {
         vi.mocked(mockQuery).mockClear();
         vi.mocked(mockQuery).mockReturnValue(resultMessage() as any);
         const options: LanguageModelV4CallOptions = {
@@ -1360,8 +1458,21 @@ describe('ClaudeCodeLanguageModel', () => {
             expect(value.type).not.toBe('error');
           }
         }
-        return vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        return vi.mocked(mockQuery).mock.calls[0]?.[0];
       }
+
+      it('forwards custom and preset prompt snapshots through the public provider', async () => {
+        const provider = createClaudeCode();
+        const prompts: ClaudeCodeSettings['systemPrompt'][] = [
+          { type: 'custom', prompt: 'Instructions', snapshot: true },
+          { type: 'custom', prompt: ['First', 'Second'], snapshot: false },
+          { type: 'preset', preset: 'claude_code', excludeDynamicSections: true, snapshot: false },
+        ];
+        for (const systemPrompt of prompts) {
+          const call = await run(provider('sonnet', { systemPrompt }));
+          expect(call?.options?.systemPrompt).toEqual(systemPrompt);
+        }
+      });
 
       it('forwards projectConfigRoot verbatim alongside cwd', async () => {
         const call = await run(
@@ -1533,7 +1644,13 @@ describe('ClaudeCodeLanguageModel', () => {
     describe.each(['doGenerate', 'doStream'] as const)(
       'auto_mode_unchecked error handling (%s)',
       (method) => {
-        it('does not misclassify unchecked auto-mode denials as authentication errors when assistant prose mentions authentication', async () => {
+        const cases = [
+          { reasons: ['no_verdict'] },
+          { reasons: ['no_check_in_session'] },
+          { reasons: ['nobody_to_ask'] },
+          { reasons: ['no_verdict', 'nobody_to_ask', 'no_verdict'] },
+        ];
+        it.each(cases)('keeps $reasons distinct from auth errors', async ({ reasons }) => {
           vi.mocked(mockQuery).mockClear();
           vi.mocked(mockQuery).mockReturnValue({
             async *[Symbol.asyncIterator]() {
@@ -1544,21 +1661,19 @@ describe('ClaudeCodeLanguageModel', () => {
                 result: 'I could not finish reviewing the authentication module.',
                 session_id: 's-auto-unchecked',
                 usage: { input_tokens: 10, output_tokens: 5 },
-                permission_denials: [
-                  {
-                    tool_name: 'Bash',
-                    tool_use_id: 'toolu_unchecked_1',
-                    tool_input: { command: 'git status' },
-                    auto_mode_unchecked: 'no_verdict',
-                  },
-                ],
+                permission_denials: reasons.map((reason, index) => ({
+                  tool_name: 'Bash',
+                  tool_use_id: `toolu_unchecked_${index}`,
+                  tool_input: { command: 'git status' },
+                  auto_mode_unchecked: reason,
+                })),
               };
             },
           } as any);
 
           const model = new ClaudeCodeLanguageModel({
             id: 'sonnet',
-            settings: { permissionMode: 'auto' },
+            settings: { permissionMode: reasons.includes('nobody_to_ask') ? 'default' : 'auto' },
           });
           const options: LanguageModelV4CallOptions = {
             prompt: [{ role: 'user', content: [{ type: 'text', text: 'check repo' }] }],
@@ -1583,12 +1698,21 @@ describe('ClaudeCodeLanguageModel', () => {
             }
           }
 
-          expect(caught).toBeInstanceOf(APICallError);
+          if (!(caught instanceof APICallError)) throw new Error('Expected an APICallError');
           expect(isAuthenticationError(caught)).toBe(false);
           expect(isTimeoutError(caught)).toBe(false);
-          expect((caught as APICallError).isRetryable).toBe(false);
-          expect((caught as Error).message).toContain('unchecked auto-mode permission denial');
-          expect((caught as Error).message).toContain('no_verdict');
+          expect(caught.isRetryable).toBe(false);
+          const { message } = caught;
+          for (const reason of reasons) expect(message).toContain(reason);
+          if (reasons.length > 1) {
+            expect(message).toContain('3 permission denial(s) (no_verdict, nobody_to_ask)');
+          }
+          if (reasons.includes('nobody_to_ask')) {
+            expect(message).toContain('could not request a required approval');
+            expect(message).not.toContain('auto-mode');
+          } else {
+            expect(message).toContain('unchecked auto-mode permission denial');
+          }
         });
       }
     );

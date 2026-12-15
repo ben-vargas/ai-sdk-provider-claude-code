@@ -156,6 +156,28 @@ describe('claudeCodeSettingsSchema', () => {
     expect(claudeCodeSettingsSchema.safeParse(settings).success).toBe(true);
   });
 
+  it('keeps custom prompt blocks and snapshot choices on both object forms', () => {
+    const prompts: ClaudeCodeSettings['systemPrompt'][] = [
+      { type: 'custom', prompt: 'Instructions' },
+      { type: 'custom', prompt: ['First', 'Second'], snapshot: false },
+      { type: 'preset', preset: 'claude_code', append: 'More', snapshot: true },
+    ];
+    for (const systemPrompt of prompts) {
+      expect(claudeCodeSettingsSchema.parse({ systemPrompt }).systemPrompt).toEqual(systemPrompt);
+    }
+  });
+
+  it('rejects missing or malformed custom prompts and non-boolean snapshots', () => {
+    for (const systemPrompt of [
+      { type: 'custom' },
+      { type: 'custom', prompt: ['Valid', 42] },
+      { type: 'custom', prompt: 'Instructions', snapshot: 'false' },
+      { type: 'preset', preset: 'claude_code', snapshot: 'yes' },
+    ]) {
+      expect(validateSettings({ systemPrompt }).valid).toBe(false);
+    }
+  });
+
   it('should accept skills as an array or the literal all', () => {
     expect(claudeCodeSettingsSchema.safeParse({ skills: ['pdf', 'docx'] }).success).toBe(true);
     expect(claudeCodeSettingsSchema.safeParse({ skills: 'all' }).success).toBe(true);
@@ -214,6 +236,7 @@ describe('claudeCodeSettingsSchema', () => {
 
   it.each([
     ['permissionPrompts', ['host', 'none']],
+    ['settingsDelivery', ['argv', 'initialize']],
     ['pluginDelivery', ['argv', 'initialize']],
     ['mcpServersDelivery', ['argv', 'initialize']],
   ])('validates %s without materializing an unset default', (key, values) => {
@@ -251,12 +274,14 @@ describe('claudeCodeSettingsSchema', () => {
       'agentProgressSummaries',
       'includeHookEvents',
       'perTaskStopAffordance',
+      'askWhenAutoModeCannotCheck',
       'allowSlashCommands',
       'verbatimPrompts',
     ]) {
       expect(claudeCodeSettingsSchema.safeParse({ [key]: true }).success).toBe(true);
       expect(claudeCodeSettingsSchema.safeParse({ [key]: false }).success).toBe(true);
       expect(claudeCodeSettingsSchema.safeParse({ [key]: 'yes' }).success).toBe(false);
+      expect(claudeCodeSettingsSchema.parse({})).not.toHaveProperty(key);
     }
   });
 

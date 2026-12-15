@@ -57,10 +57,16 @@ export const claudeCodeSettingsSchema = z
         z.string(),
         z.array(z.string()),
         z.object({
+          type: z.literal('custom'),
+          prompt: z.union([z.string(), z.array(z.string())]),
+          snapshot: z.boolean().optional(),
+        }),
+        z.object({
           type: z.literal('preset'),
           preset: z.literal('claude_code'),
           append: z.string().optional(),
           excludeDynamicSections: z.boolean().optional(),
+          snapshot: z.boolean().optional(),
         }),
       ])
       .optional(),
@@ -109,6 +115,7 @@ export const claudeCodeSettingsSchema = z
       .optional(),
     permissionPromptToolName: z.string().optional(),
     permissionPrompts: z.enum(['host', 'none']).optional(),
+    askWhenAutoModeCannotCheck: z.boolean().optional(),
     pluginDelivery: z.enum(['argv', 'initialize']).optional(),
     continue: z.boolean().optional(),
     resume: z.string().optional(),
@@ -164,6 +171,7 @@ export const claudeCodeSettingsSchema = z
         z.record(z.string(), z.any()), // inline Settings object
       ])
       .optional(),
+    settingsDelivery: z.enum(['argv', 'initialize']).optional(),
     managedSettings: z.record(z.string(), z.any()).optional(),
     toolAliases: z.record(z.string(), z.string()).optional(),
     toolConfig: z

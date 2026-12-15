@@ -60,6 +60,7 @@ type MappedKey =
   | 'canUseTool'
   // --- conditionally-set block (only assigned when the setting is defined) ---
   | 'permissionPrompts'
+  | 'askWhenAutoModeCannotCheck'
   | 'pluginDelivery'
   | 'mcpServersDelivery'
   | 'onUserDialog'
@@ -73,6 +74,7 @@ type MappedKey =
   | 'agents'
   | 'skills'
   | 'settings'
+  | 'settingsDelivery'
   | 'managedSettings'
   | 'toolAliases'
   | 'toolConfig'

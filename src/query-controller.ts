@@ -25,14 +25,13 @@ export function createClaudeCodeQueryController(query: Query): ClaudeCodeQueryCo
     setMcpPermissionModeOverride: (serverName, mode) =>
       query.setMcpPermissionModeOverride(serverName, mode),
     setModel: (model) => query.setModel(model),
-    setMaxThinkingTokens: (maxThinkingTokens, thinkingDisplay) =>
-      query.setMaxThinkingTokens(maxThinkingTokens, thinkingDisplay),
-    applyFlagSettings: (settings) => query.applyFlagSettings(settings),
+    setMaxThinkingTokens: (...args) => query.setMaxThinkingTokens(...args),
+    applyFlagSettings: (...args) => query.applyFlagSettings(...args),
     mcpServerStatus: () => query.mcpServerStatus(),
     reconnectMcpServer: (serverName) => query.reconnectMcpServer(serverName),
     toggleMcpServer: (serverName, enabled) => query.toggleMcpServer(serverName, enabled),
     setMcpServers: (servers) => query.setMcpServers(servers),
-    getContextUsage: () => query.getContextUsage(),
+    getContextUsage: (...args) => query.getContextUsage(...args),
     rewindFiles: (userMessageId, options) => query.rewindFiles(userMessageId, options),
     stopTask: (taskId) => query.stopTask(taskId),
     backgroundTasks: (toolUseId) =>

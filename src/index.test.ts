@@ -56,7 +56,7 @@ type SdkCallbackExportedTypes = [
 
 const sdkCallbackExportedTypesCompileCheck: SdkCallbackExportedTypes | null = null;
 
-// Compile-time check that the hook types added through SDK 0.3.337 are
+// Compile-time check that these SDK hook types are
 // re-exported from the package entry point and stay members of the HookInput
 // union (runtime HOOK_EVENTS assertions cannot see type-only exports).
 type MemberOfHookInput<T extends HookInput> = T;
@@ -177,7 +177,7 @@ describe('index exports', () => {
     expect(sdkCallbackExportedTypesCompileCheck).toBeNull();
   });
 
-  it('should export the SDK 0.3.337 hook surface types', () => {
+  it('should export SDK hook input and output types', () => {
     expect(hookSurfaceExportedTypesCompileCheck).toBeNull();
   });
 

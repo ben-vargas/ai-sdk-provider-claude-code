@@ -5,7 +5,6 @@ import type {
   McpServerStatus,
   McpSetServersResult,
   Query,
-  Settings,
 } from '@anthropic-ai/claude-agent-sdk';
 
 function createMockQuery() {
@@ -99,15 +98,31 @@ describe('createClaudeCodeQueryController', () => {
 
   it('delegates applyFlagSettings with nullable flag settings to the Query', async () => {
     const { query, methods } = createMockQuery();
-    const settings: { [K in keyof Settings]?: Settings[K] | null } = {
+    const settings: Parameters<Query['applyFlagSettings']>[0] = {
       apiKeyHelper: null,
       respectGitignore: false,
+      effortLevel: 'max',
     };
     const controller = createClaudeCodeQueryController(query);
 
     await controller.applyFlagSettings(settings);
 
     expect(methods.applyFlagSettings).toHaveBeenCalledWith(settings);
+  });
+
+  it('forwards thinking highlights and optional context usage detail', async () => {
+    const { query, methods } = createMockQuery();
+    const controller = createClaudeCodeQueryController(query);
+
+    await controller.setMaxThinkingTokens(2048, 'highlights');
+    expect(methods.setMaxThinkingTokens).toHaveBeenCalledWith(2048, 'highlights');
+    await controller.getContextUsage();
+    expect(methods.getContextUsage).toHaveBeenCalledWith();
+    for (const detail of ['summary', 'full'] as const) {
+      const usage = await controller.getContextUsage({ detail });
+      expect(methods.getContextUsage).toHaveBeenLastCalledWith({ detail });
+      expect(usage.model).toBe('sonnet');
+    }
   });
 
   it('delegates mcpServerStatus and returns the Query result', async () => {

@@ -163,16 +163,15 @@ export interface ClaudeCodeQueryController {
     mode: 'default' | 'auto' | null
   ): Promise<{ warning?: string }>;
   setModel(model?: string): Promise<void>;
-  setMaxThinkingTokens(
-    maxThinkingTokens: number | null,
-    thinkingDisplay?: 'summarized' | 'omitted' | null
-  ): Promise<void>;
-  applyFlagSettings(settings: { [K in keyof Settings]?: Settings[K] | null }): Promise<void>;
+  setMaxThinkingTokens(...args: Parameters<Query['setMaxThinkingTokens']>): Promise<void>;
+  applyFlagSettings(...args: Parameters<Query['applyFlagSettings']>): Promise<void>;
   mcpServerStatus(): Promise<McpServerStatus[]>;
   reconnectMcpServer(serverName: string): Promise<void>;
   toggleMcpServer(serverName: string, enabled: boolean): Promise<void>;
   setMcpServers(servers: Record<string, McpServerConfig>): Promise<McpSetServersResult>;
-  getContextUsage(): Promise<SDKControlGetContextUsageResponse>;
+  getContextUsage(
+    ...args: Parameters<Query['getContextUsage']>
+  ): Promise<SDKControlGetContextUsageResponse>;
   rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
   stopTask(taskId: string): Promise<void>;
   backgroundTasks(toolUseId?: string): Promise<boolean>;
@@ -262,9 +261,14 @@ export interface ClaudeCodeSettings {
    *   `SYSTEM_PROMPT_DYNAMIC_BOUNDARY` marker (re-exported by this package)
    *   as a standalone element to split the static (cross-session cacheable)
    *   prefix from the dynamic (session-specific) suffix
+   * - custom object: `{ type: 'custom', prompt }` with a string or string array
    * - preset object: Claude Code preset, with optional `append` and
    *   `excludeDynamicSections` (strips per-user dynamic sections such as
    *   working directory and git status so the prompt caches across users)
+   *
+   * Both objects accept `snapshot`. Where recording is enabled, Claude Code
+   * reuses the first prompt until compaction or a new session by default.
+   * Set `snapshot: false` to render it on every request.
    */
   systemPrompt?: Options['systemPrompt'];
 
@@ -357,6 +361,15 @@ export interface ClaudeCodeSettings {
    * @default 'host'
    */
   permissionPrompts?: Options['permissionPrompts'];
+
+  /**
+   * When auto mode's safety check is unavailable for the session, ask
+   * `canUseTool` with `autoModeUnchecked: true` for a one-time decision.
+   * Enable only if a person answers. An automatic allow would run the call
+   * unchecked. Deny rules, check failures and timeouts still block the call.
+   * @default false
+   */
+  askWhenAutoModeCannotCheck?: Options['askWhenAutoModeCannotCheck'];
 
   /**
    * Continue the most recent conversation
@@ -495,6 +508,15 @@ export interface ClaudeCodeSettings {
    * the combination at validation time.
    */
   settings?: string | Settings;
+
+  /**
+   * How the SDK sends inline `settings` and `sandbox` to Claude Code.
+   * 'argv' exposes the values (including settings.env) on the command line.
+   * 'initialize' sends them over stdin and requires Claude Code 2.1.327+.
+   * File paths and launches with --sdk-url still use --settings.
+   * @default 'argv' (leaving this unset is deprecated since SDK 0.3.345)
+   */
+  settingsDelivery?: Options['settingsDelivery'];
 
   /**
    * Policy-tier settings supplied by the spawning parent process.
