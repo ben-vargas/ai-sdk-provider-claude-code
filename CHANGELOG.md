@@ -5,11 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.7.0] - 2026-12-15
 
 ### Fixed
 
-- **SDK option compatibility** - The provider now accepts custom `systemPrompt` objects with a string or an array of strings and validates the optional boolean `snapshot` on custom and preset prompts. The query controller forwards `getContextUsage` detail and accepts `'highlights'` in `setMaxThinkingTokens` and `effortLevel: 'max'` in `applyFlagSettings`. These SDK options were already available in 0.3.337.
+- **SDK option compatibility** ([#235](https://github.com/ben-vargas/ai-sdk-provider-claude-code/pull/235)) - The provider now accepts custom `systemPrompt` objects with a string or an array of strings and validates the optional boolean `snapshot` on custom and preset prompts. The query controller forwards `getContextUsage` detail and accepts `'highlights'` in `setMaxThinkingTokens` and `effortLevel: 'max'` in `applyFlagSettings`. These SDK options were already available in 0.3.337.
 - **Permission denials outside auto mode** - When the SDK reports `nobody_to_ask`, the error explains that Claude Code could not request a required approval. Both generation paths preserve the denial reasons and report a non-retryable error.
 
 ### Added
