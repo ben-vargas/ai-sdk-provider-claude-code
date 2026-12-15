@@ -1120,7 +1120,7 @@ describe('ClaudeCodeLanguageModel', () => {
         settings: ClaudeCodeSettings;
         permissionPrompts?: 'host' | 'none';
         askWhenAutoModeCannotCheck?: boolean;
-        omitCallback?: boolean;
+        omitModelCallback?: boolean;
         expectFallbackWarning?: boolean;
         settingsDelivery?: 'argv' | 'initialize';
         pluginDelivery?: 'argv' | 'initialize';
@@ -1152,7 +1152,41 @@ describe('ClaudeCodeLanguageModel', () => {
           name: 'fallback without a handler',
           settings: { askWhenAutoModeCannotCheck: true },
           askWhenAutoModeCannotCheck: true,
-          omitCallback: true,
+          omitModelCallback: true,
+          expectFallbackWarning: true,
+        },
+        {
+          name: 'fallback disabled by SDK override without a handler',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            sdkOptions: { askWhenAutoModeCannotCheck: false },
+          },
+          askWhenAutoModeCannotCheck: false,
+          omitModelCallback: true,
+        },
+        {
+          name: 'fallback with handler and host prompts supplied by SDK overrides',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            permissionPrompts: 'none',
+            sdkOptions: {
+              canUseTool: async () => ({ behavior: 'deny', message: 'Denied' }),
+              permissionPrompts: 'host',
+            },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'host',
+          omitModelCallback: true,
+        },
+        {
+          name: 'fallback with disabled prompts preserved by an undefined override',
+          settings: {
+            askWhenAutoModeCannotCheck: true,
+            permissionPrompts: 'none',
+            sdkOptions: { permissionPrompts: undefined },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'none',
           expectFallbackWarning: true,
         },
         {
@@ -1224,7 +1258,7 @@ describe('ClaudeCodeLanguageModel', () => {
       ];
 
       it.each(cases)('preserves $name at the SDK boundary', async (testCase) => {
-        const canUseTool = testCase.omitCallback
+        const canUseTool = testCase.omitModelCallback
           ? undefined
           : vi.fn(async () => ({ behavior: 'deny' as const, message: 'Denied' }));
         const plugins = [{ type: 'local' as const, path: '/tmp/test-plugin' }];
@@ -1278,8 +1312,9 @@ describe('ClaudeCodeLanguageModel', () => {
         }
         // The SDK owns prompt suppression; keep the callback and streaming
         // input contract intact even when permissionPrompts is 'none'.
-        expect(call?.options?.canUseTool).toBe(canUseTool);
-        expect(typeof call?.prompt === 'string').toBe(testCase.omitCallback === true);
+        const expectedCallback = testCase.settings.sdkOptions?.canUseTool ?? canUseTool;
+        expect(call?.options?.canUseTool).toBe(expectedCallback);
+        expect(typeof call?.prompt === 'string').toBe(expectedCallback === undefined);
         expect(call?.options?.plugins).toEqual(plugins);
       });
     });
@@ -1609,8 +1644,13 @@ describe('ClaudeCodeLanguageModel', () => {
     describe.each(['doGenerate', 'doStream'] as const)(
       'auto_mode_unchecked error handling (%s)',
       (method) => {
-        const reasons = ['no_verdict', 'no_check_in_session', 'nobody_to_ask'];
-        it.each(reasons)('keeps %s distinct from authentication errors', async (reason) => {
+        const cases = [
+          { reasons: ['no_verdict'] },
+          { reasons: ['no_check_in_session'] },
+          { reasons: ['nobody_to_ask'] },
+          { reasons: ['no_verdict', 'nobody_to_ask', 'no_verdict'] },
+        ];
+        it.each(cases)('keeps $reasons distinct from auth errors', async ({ reasons }) => {
           vi.mocked(mockQuery).mockClear();
           vi.mocked(mockQuery).mockReturnValue({
             async *[Symbol.asyncIterator]() {
@@ -1621,21 +1661,19 @@ describe('ClaudeCodeLanguageModel', () => {
                 result: 'I could not finish reviewing the authentication module.',
                 session_id: 's-auto-unchecked',
                 usage: { input_tokens: 10, output_tokens: 5 },
-                permission_denials: [
-                  {
-                    tool_name: 'Bash',
-                    tool_use_id: 'toolu_unchecked_1',
-                    tool_input: { command: 'git status' },
-                    auto_mode_unchecked: reason,
-                  },
-                ],
+                permission_denials: reasons.map((reason, index) => ({
+                  tool_name: 'Bash',
+                  tool_use_id: `toolu_unchecked_${index}`,
+                  tool_input: { command: 'git status' },
+                  auto_mode_unchecked: reason,
+                })),
               };
             },
           } as any);
 
           const model = new ClaudeCodeLanguageModel({
             id: 'sonnet',
-            settings: { permissionMode: reason === 'nobody_to_ask' ? 'default' : 'auto' },
+            settings: { permissionMode: reasons.includes('nobody_to_ask') ? 'default' : 'auto' },
           });
           const options: LanguageModelV4CallOptions = {
             prompt: [{ role: 'user', content: [{ type: 'text', text: 'check repo' }] }],
@@ -1660,12 +1698,21 @@ describe('ClaudeCodeLanguageModel', () => {
             }
           }
 
-          expect(caught).toBeInstanceOf(APICallError);
+          if (!(caught instanceof APICallError)) throw new Error('Expected an APICallError');
           expect(isAuthenticationError(caught)).toBe(false);
           expect(isTimeoutError(caught)).toBe(false);
-          expect((caught as APICallError).isRetryable).toBe(false);
-          expect((caught as Error).message).toContain('unchecked auto-mode permission denial');
-          expect((caught as Error).message).toContain(reason);
+          expect(caught.isRetryable).toBe(false);
+          const { message } = caught;
+          for (const reason of reasons) expect(message).toContain(reason);
+          if (reasons.length > 1) {
+            expect(message).toContain('3 permission denial(s) (no_verdict, nobody_to_ask)');
+          }
+          if (reasons.includes('nobody_to_ask')) {
+            expect(message).toContain('could not request a required approval');
+            expect(message).not.toContain('auto-mode');
+          } else {
+            expect(message).toContain('unchecked auto-mode permission denial');
+          }
         });
       }
     );
