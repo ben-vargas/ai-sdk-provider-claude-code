@@ -10,6 +10,9 @@ name: SDK Canary
 #   - SDKMessage_collapsed_to_any: broken upstream d.ts references missing
 #     union members; report/track upstream and wait for a fixed release before
 #     bumping.
+# Typecheck also checks dependency declarations. For errors in a .d.ts,
+# compare against the pin and verify TypeScript and peer versions before
+# concluding the published types are broken.
 # The pinned-dependency CI workflow (ci.yml) is the repo-health signal.
 
 on:
@@ -141,8 +144,13 @@ jobs:
               'If a typecheck error names `SDKMessage_collapsed_to_any`, upstream published',
               'a broken d.ts (the `SDKMessage` union references undeclared members); there is',
               'nothing to fix repo-side — report/track upstream and wait for a fixed release',
-              'before bumping. A test failure means runtime behavior changed and needs',
-              'investigation before the next dependency bump.',
+              'before bumping.',
+              '',
+              'For other errors in dependency declarations, compare with the pinned build',
+              'and check TypeScript and peer versions. Keep library checking enabled.',
+              'If the published declarations still fail with compatible dependencies,',
+              'track the upstream issue and defer the bump. Investigate any unit test',
+              'failures for runtime changes before upgrading.',
             ].join('\n');
             // Paginate so the tracking issue is still found (and not duplicated)
             // even if the repo ever has more than 100 open issues.

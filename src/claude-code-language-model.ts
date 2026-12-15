@@ -1924,6 +1924,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
   private generateAllWarnings(
     options: LanguageModelV4CallOptions,
     prompt: string,
+    queryOptions: Options,
     sdkOptions?: Partial<Options>
   ): SharedV4Warning[] {
     const warnings: SharedV4Warning[] = [];
@@ -1994,6 +1995,19 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
         message: warning,
       });
     });
+
+    // The model may supply a callback missing from provider defaults.
+    // Only warn after both settings layers and SDK overrides are merged.
+    if (
+      queryOptions.askWhenAutoModeCannotCheck === true &&
+      (typeof queryOptions.canUseTool !== 'function' || queryOptions.permissionPrompts === 'none')
+    ) {
+      warnings.push({
+        type: 'other',
+        message:
+          'askWhenAutoModeCannotCheck needs a person to answer via canUseTool with permission prompts enabled. Leave it off for unattended sessions.',
+      });
+    }
 
     // Warn if JSON response format is requested without a schema
     // Claude Code only supports structured outputs with schemas (like Anthropic's API)
@@ -3253,6 +3267,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     const warnings: SharedV4Warning[] = this.generateAllWarnings(
       options,
       messagesPrompt,
+      queryOptions,
       sdkOptions
     );
 
@@ -3859,6 +3874,7 @@ export class ClaudeCodeLanguageModel implements LanguageModelV4 {
     const warnings: SharedV4Warning[] = this.generateAllWarnings(
       options,
       messagesPrompt,
+      queryOptions,
       sdkOptions
     );
 

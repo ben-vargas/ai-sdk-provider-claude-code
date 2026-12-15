@@ -159,7 +159,8 @@ describe('logger integration', () => {
             },
           ],
         },
-        'test prompt'
+        'test prompt',
+        {}
       );
 
       // The warning should be in the warnings array, not logged directly

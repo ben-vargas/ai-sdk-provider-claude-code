@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { ClaudeCodeLanguageModel } from './claude-code-language-model.js';
+import { createClaudeCode } from './claude-code-provider.js';
 import {
   getErrorMetadata,
   isAccountStateError,
@@ -18,8 +19,10 @@ import type {
 import {
   APICallError,
   LoadAPIKeyError,
+  type LanguageModelV4,
   type LanguageModelV4CallOptions,
   type LanguageModelV4StreamPart,
+  type SharedV4Warning,
 } from '@ai-sdk/provider';
 
 type ExtendedStreamPart = LanguageModelV4StreamPart;
@@ -1117,6 +1120,8 @@ describe('ClaudeCodeLanguageModel', () => {
         settings: ClaudeCodeSettings;
         permissionPrompts?: 'host' | 'none';
         askWhenAutoModeCannotCheck?: boolean;
+        omitCallback?: boolean;
+        expectFallbackWarning?: boolean;
         settingsDelivery?: 'argv' | 'initialize';
         pluginDelivery?: 'argv' | 'initialize';
         mcpServersDelivery?: 'argv' | 'initialize';
@@ -1142,6 +1147,23 @@ describe('ClaudeCodeLanguageModel', () => {
           settings: { askWhenAutoModeCannotCheck: true, settingsDelivery: 'initialize' },
           askWhenAutoModeCannotCheck: true,
           settingsDelivery: 'initialize',
+        },
+        {
+          name: 'fallback without a handler',
+          settings: { askWhenAutoModeCannotCheck: true },
+          askWhenAutoModeCannotCheck: true,
+          omitCallback: true,
+          expectFallbackWarning: true,
+        },
+        {
+          name: 'fallback with prompts disabled by SDK override',
+          settings: {
+            permissionPrompts: 'host',
+            sdkOptions: { askWhenAutoModeCannotCheck: true, permissionPrompts: 'none' },
+          },
+          askWhenAutoModeCannotCheck: true,
+          permissionPrompts: 'none',
+          expectFallbackWarning: true,
         },
         {
           name: 'headless prompts and stdin plugins',
@@ -1202,12 +1224,16 @@ describe('ClaudeCodeLanguageModel', () => {
       ];
 
       it.each(cases)('preserves $name at the SDK boundary', async (testCase) => {
-        const canUseTool = vi.fn(async () => ({ behavior: 'deny' as const, message: 'Denied' }));
+        const canUseTool = testCase.omitCallback
+          ? undefined
+          : vi.fn(async () => ({ behavior: 'deny' as const, message: 'Denied' }));
         const plugins = [{ type: 'local' as const, path: '/tmp/test-plugin' }];
-        const model = new ClaudeCodeLanguageModel({
-          id: 'sonnet',
-          settings: { ...testCase.settings, plugins, canUseTool },
+        const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        const provider = createClaudeCode({
+          defaultSettings: { ...testCase.settings, plugins, logger },
         });
+        const model = provider('sonnet', { canUseTool });
+        expect(logger.warn).not.toHaveBeenCalled();
         vi.mocked(mockQuery).mockReturnValue({
           async *[Symbol.asyncIterator]() {
             yield {
@@ -1221,8 +1247,9 @@ describe('ClaudeCodeLanguageModel', () => {
         const options: LanguageModelV4CallOptions = {
           prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
         };
+        let warnings: SharedV4Warning[] = [];
         if (method === 'doGenerate') {
-          await model.doGenerate(options);
+          warnings = (await model.doGenerate(options)).warnings;
         } else {
           const { stream } = await model.doStream(options);
           const reader = stream.getReader();
@@ -1230,8 +1257,14 @@ describe('ClaudeCodeLanguageModel', () => {
             const { done, value } = await reader.read();
             if (done) break;
             expect(value.type).not.toBe('error');
+            if (value.type === 'stream-start') warnings = value.warnings;
           }
         }
+        expect(
+          warnings.filter(
+            (w) => w.type === 'other' && w.message.includes('askWhenAutoModeCannotCheck')
+          )
+        ).toHaveLength(testCase.expectFallbackWarning ? 1 : 0);
         const call = vi.mocked(mockQuery).mock.calls[0]?.[0];
         for (const key of [
           'permissionPrompts',
@@ -1246,7 +1279,7 @@ describe('ClaudeCodeLanguageModel', () => {
         // The SDK owns prompt suppression; keep the callback and streaming
         // input contract intact even when permissionPrompts is 'none'.
         expect(call?.options?.canUseTool).toBe(canUseTool);
-        expect(typeof call?.prompt).not.toBe('string');
+        expect(typeof call?.prompt === 'string').toBe(testCase.omitCallback === true);
         expect(call?.options?.plugins).toEqual(plugins);
       });
     });
@@ -1373,7 +1406,7 @@ describe('ClaudeCodeLanguageModel', () => {
         },
       });
 
-      async function run(model: ClaudeCodeLanguageModel) {
+      async function run(model: LanguageModelV4) {
         vi.mocked(mockQuery).mockClear();
         vi.mocked(mockQuery).mockReturnValue(resultMessage() as any);
         const options: LanguageModelV4CallOptions = {
@@ -1390,8 +1423,21 @@ describe('ClaudeCodeLanguageModel', () => {
             expect(value.type).not.toBe('error');
           }
         }
-        return vi.mocked(mockQuery).mock.calls[0]?.[0] as any;
+        return vi.mocked(mockQuery).mock.calls[0]?.[0];
       }
+
+      it('forwards custom and preset prompt snapshots through the public provider', async () => {
+        const provider = createClaudeCode();
+        const prompts: ClaudeCodeSettings['systemPrompt'][] = [
+          { type: 'custom', prompt: 'Instructions', snapshot: true },
+          { type: 'custom', prompt: ['First', 'Second'], snapshot: false },
+          { type: 'preset', preset: 'claude_code', excludeDynamicSections: true, snapshot: false },
+        ];
+        for (const systemPrompt of prompts) {
+          const call = await run(provider('sonnet', { systemPrompt }));
+          expect(call?.options?.systemPrompt).toEqual(systemPrompt);
+        }
+      });
 
       it('forwards projectConfigRoot verbatim alongside cwd', async () => {
         const call = await run(

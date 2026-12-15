@@ -156,6 +156,28 @@ describe('claudeCodeSettingsSchema', () => {
     expect(claudeCodeSettingsSchema.safeParse(settings).success).toBe(true);
   });
 
+  it('keeps custom prompt blocks and snapshot choices on both object forms', () => {
+    const prompts: ClaudeCodeSettings['systemPrompt'][] = [
+      { type: 'custom', prompt: 'Instructions' },
+      { type: 'custom', prompt: ['First', 'Second'], snapshot: false },
+      { type: 'preset', preset: 'claude_code', append: 'More', snapshot: true },
+    ];
+    for (const systemPrompt of prompts) {
+      expect(claudeCodeSettingsSchema.parse({ systemPrompt }).systemPrompt).toEqual(systemPrompt);
+    }
+  });
+
+  it('rejects missing or malformed custom prompts and non-boolean snapshots', () => {
+    for (const systemPrompt of [
+      { type: 'custom' },
+      { type: 'custom', prompt: ['Valid', 42] },
+      { type: 'custom', prompt: 'Instructions', snapshot: 'false' },
+      { type: 'preset', preset: 'claude_code', snapshot: 'yes' },
+    ]) {
+      expect(validateSettings({ systemPrompt }).valid).toBe(false);
+    }
+  });
+
   it('should accept skills as an array or the literal all', () => {
     expect(claudeCodeSettingsSchema.safeParse({ skills: ['pdf', 'docx'] }).success).toBe(true);
     expect(claudeCodeSettingsSchema.safeParse({ skills: 'all' }).success).toBe(true);
@@ -688,36 +710,6 @@ describe('validateSettings', () => {
     const result3 = validateSettings(invalidHTTPMissingUrl);
     expect(result3.valid).toBe(false);
     expect(result3.errors[0]).toContain('mcpServers');
-  });
-
-  it('warns only when the effective auto-mode fallback cannot reach canUseTool', () => {
-    const canUseTool = async () => ({ behavior: 'deny', message: 'Denied' });
-    const enabled = { askWhenAutoModeCannotCheck: true };
-    for (const settings of [
-      enabled,
-      { canUseTool, sdkOptions: { ...enabled, permissionPrompts: 'none' } },
-      {
-        ...enabled,
-        canUseTool,
-        permissionPrompts: 'none',
-        sdkOptions: { permissionPrompts: undefined },
-      },
-    ]) {
-      const result = validateSettings(settings);
-      expect(result.valid).toBe(true);
-      expect(result.warnings).toEqual([expect.stringContaining('askWhenAutoModeCannotCheck')]);
-    }
-    for (const settings of [
-      { ...enabled, sdkOptions: { askWhenAutoModeCannotCheck: false } },
-      {
-        ...enabled,
-        permissionPrompts: 'none',
-        sdkOptions: { canUseTool, permissionPrompts: 'host' },
-      },
-      { canUseTool, sdkOptions: enabled },
-    ]) {
-      expect(validateSettings(settings)).toEqual({ valid: true, warnings: [], errors: [] });
-    }
   });
 
   it('should validate hooks and canUseTool settings', () => {
