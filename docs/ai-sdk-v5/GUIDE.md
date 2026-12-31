@@ -194,6 +194,8 @@ const usage = await result.usage;
 const finishReason = await result.finishReason;
 ```
 
+For AI SDK v7, see [Structured Outputs](../../README.md#structured-outputs) for how the provider reports a response truncated by the context window.
+
 ### Token Usage Properties
 
 Token usage properties have been renamed:

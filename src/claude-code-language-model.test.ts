@@ -6159,7 +6159,8 @@ describe('ClaudeCodeLanguageModel', () => {
       expect((errorChunk?.error as Error).message).toContain('stream diagnostic');
     });
 
-    it('should use stop_reason from result message for stream finish reason', async () => {
+    const lengthReasons = ['max_tokens', 'model_context_window_exceeded'];
+    it.each(lengthReasons)('maps %s to a length finish in the stream', async (reason) => {
       const mockResponse = {
         async *[Symbol.asyncIterator]() {
           yield {
@@ -6177,7 +6178,7 @@ describe('ClaudeCodeLanguageModel', () => {
             usage: { input_tokens: 10, output_tokens: 5 },
             total_cost_usd: 0.001,
             duration_ms: 500,
-            stop_reason: 'max_tokens',
+            stop_reason: reason,
           };
         },
       };
@@ -6199,7 +6200,7 @@ describe('ClaudeCodeLanguageModel', () => {
       expect(finishEvent).toBeDefined();
       expect((finishEvent as any).finishReason).toEqual({
         unified: 'length',
-        raw: 'max_tokens',
+        raw: reason,
       });
     });
 
@@ -12615,6 +12616,29 @@ describe('structured output hardening', () => {
         expect((error as APICallError).message).toContain('schema');
         expect((error as APICallError).message).toContain('README');
       });
+    });
+
+    it('reports a full context window when structured output is truncated', async () => {
+      const mockResponse = {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'assistant',
+            message: { content: [{ type: 'text', text: '{"name":' }] },
+          };
+          yield successResult({ stop_reason: 'model_context_window_exceeded' });
+        },
+      };
+      vi.mocked(mockQuery).mockReturnValue(mockResponse as unknown as Query);
+
+      const result = await model.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'Generate JSON' }] }],
+        responseFormat: { type: 'json', schema: { type: 'object' } },
+      });
+      expect(result.finishReason).toEqual({
+        unified: 'length',
+        raw: 'model_context_window_exceeded',
+      });
+      expect(result.content).toContainEqual({ type: 'text', text: '{"name":' });
     });
 
     it('does not throw for non-stop finish reasons (preserves max-turns behavior)', async () => {

@@ -291,6 +291,8 @@ console.log(output); // Matches the schema above
 >
 > If you are staying on the 3.x (AI SDK v6) line, its legacy structured-output examples may still use `generateObject()` / `streamObject()`; new 4.x code should use `generateText()` / `streamText()` with `Output`.
 
+If the model fills its context window mid-response, the provider reports a `length` finish reason and preserves `model_context_window_exceeded` as the raw reason. Treat any partial JSON as incomplete and shorten the conversation before retrying.
+
 ### Streaming structured output
 
 By default, `streamText({ output })` delivers the object **in one piece when the run finishes**: the provider holds back the model's in-progress JSON and emits the CLI-validated `structured_output`. Tool progress, reasoning, and raw events still stream live. This is deliberate. The model can submit more than one answer in a run (for example, the CLI rejects a first attempt that fails the schema and the model retries), and text that has already been streamed cannot be taken back, so streaming each attempt would concatenate them into unparseable JSON (`NoObjectGeneratedError`).
