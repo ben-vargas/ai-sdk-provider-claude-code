@@ -85,6 +85,13 @@ describe('mapClaudeCodeFinishReason', () => {
       });
     });
 
+    it('should map model_context_window_exceeded to length', () => {
+      expect(mapClaudeCodeFinishReason('success', 'model_context_window_exceeded')).toEqual({
+        unified: 'length',
+        raw: 'model_context_window_exceeded',
+      });
+    });
+
     it('should map tool_use stop_reason to tool-calls', () => {
       expect(mapClaudeCodeFinishReason('success', 'tool_use')).toEqual({
         unified: 'tool-calls',

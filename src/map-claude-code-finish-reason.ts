@@ -32,7 +32,8 @@ export function mapClaudeCodeFinishReason(
       case 'end_turn':
         return { unified: 'stop', raw: 'end_turn' };
       case 'max_tokens':
-        return { unified: 'length', raw: 'max_tokens' };
+      case 'model_context_window_exceeded':
+        return { unified: 'length', raw: stopReason };
       case 'stop_sequence':
         return { unified: 'stop', raw: 'stop_sequence' };
       case 'tool_use':
